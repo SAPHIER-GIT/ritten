@@ -46,6 +46,13 @@ export async function addressOf(p) {
     return label(await json(`${NOM}/reverse?format=jsonv2&accept-language=nl&lat=${p.lat}&lon=${p.lon}`)) || null;
   } catch { return null; }
 }
+/** Alleen een treffer met het juiste huisnummer telt; een straat alleen kan kilometers schelen. */
+export async function exactAddress(address) {
+  const nr = address.match(/\b(\d+)\s*[A-Z]?(?:[-/][A-Z])?\s+\D+$/i)?.[1];
+  const r = await json(`${NOM}/search?format=jsonv2&addressdetails=1&limit=3&countrycodes=nl,be&q=${encodeURIComponent(address)}`);
+  const hit = r.find((x) => nr && parseInt(x.address?.house_number, 10) === Number(nr));
+  return hit ? { lat: Number(hit.lat), lon: Number(hit.lon) } : null;
+}
 export async function findAddress(q) {
   const r = await json(`${NOM}/search?format=jsonv2&addressdetails=1&accept-language=nl&limit=5&countrycodes=nl,be,de&q=${encodeURIComponent(q)}`);
   return r.map((x) => ({ label: label(x) || x.display_name, lat: Number(x.lat), lon: Number(x.lon) }));

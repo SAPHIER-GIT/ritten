@@ -207,3 +207,24 @@ export function parseSiriLog(text, seen = []) {
   }
   return { pairs, used, pending: start, errors };
 }
+
+/* ---------- eerdere administratie ---------- */
+
+const norm = (a) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Voegt ritten en plekken toe zonder iets te vervangen. Twee keer inlezen geeft geen dubbele ritten. */
+export function mergeImport(state, file) {
+  const ids = new Map();
+  for (const l of file.locations) {
+    const same = state.locations.find((x) => !x.deleted && (x.id === l.id || norm(x.address) === norm(l.address) || (l.type === 'HOME' && x.type === 'HOME')));
+    if (same) ids.set(l.id, same.id); else { state.locations.push({ ...l }); ids.set(l.id, l.id); }
+  }
+  const have = new Set(state.legs.map((l) => l.id));
+  let added = 0;
+  for (const l of file.legs) {
+    if (have.has(l.id)) continue;
+    const end = (e) => ({ ...e, locId: ids.get(e.locId) ?? e.locId });
+    state.legs.push({ ...l, from: end(l.from), to: end(l.to) });
+    added++;
+  }
+  return { added, skipped: file.legs.length - added };
+}

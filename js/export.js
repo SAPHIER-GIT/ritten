@@ -37,8 +37,8 @@ export function buildXlsx(state, year) {
   add('Ritten', [['Datum', 'Vertrek', 'Aankomst', 'Van', 'Naar', 'Klant', 'Doel', 'Km', 'Invoer', 'IB', 'Btw', 'Tarief', 'Bedrag'],
     ...r.legs.map((l, i) => {
       const rate = legRate(l, state.settings.rates);
-      return [date(l.start), hm(l.start), hm(l.end), place(l.from, state), place(l.to, state), l.client || '', l.purpose || '', n(l.meters / 1000, KM),
-        l.method === 'MANUAL' ? 'Handmatig' : l.method === 'SIRI' ? 'Siri' : 'Knop', IB[l.ib] || '', VAT[l.vat] || '',
+      return [date(l.start), l.noTime ? '' : hm(l.start), l.noTime ? '' : hm(l.end), place(l.from, state), place(l.to, state), l.client || '', l.purpose || '', n(l.meters / 1000, KM),
+        l.method === 'MANUAL' ? 'Handmatig' : l.method === 'SIRI' ? 'Siri' : l.method === 'IMPORT' ? 'Eerdere lijst' : 'Knop', IB[l.ib] || '', VAT[l.vat] || '',
         rate == null ? '' : n(rate / 10000, '€ 0.00##'),
         l.ib === 'BUSINESS' && rate != null ? f(`H${i + 2}*L${i + 2}`, (l.meters * rate) / 1e7, EUR) : n(0, EUR)];
     })], [11, 8, 9, 24, 24, 20, 24, 9, 11, 10, 11, 8, 11]);
@@ -55,7 +55,7 @@ export function buildPdf(state, year, kind) {
   const s = state.settings;
   const doc = new globalThis.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
   const table = (o) => doc.autoTable({ styles: { fontSize: 8, cellPadding: 1.6 }, headStyles: { fillColor: [8, 38, 42] }, footStyles: { fillColor: [234, 233, 228], textColor: 30 }, margin: { left: 14, right: 14 }, showFoot: 'lastPage', ...o });
-  const right = (...c) => Object.fromEntries(c.map((i) => [i, { halign: 'right' }]));
+  const right = (...c) => Object.fromEntries(c.map((i) => [i, { halign: 'right', cellWidth: 'wrap' }]));
   // Koppen en voeten volgen de uitlijning van hun kolom.
   const align = (cols) => (h) => { if (h.section !== 'body' && cols.includes(h.column.index)) h.cell.styles.halign = 'right'; };
   doc.setFontSize(16);

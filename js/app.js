@@ -15,6 +15,7 @@ const uid = () => crypto.randomUUID();
 const pad = (n) => String(n).padStart(2, '0');
 const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hm = (iso) => { if (!iso) return ''; const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const at = (l, k = 'start') => (l.noTime ? '' : hm(l[k]));
 const day = (iso) => new Date(iso).toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' });
 const loc = (id) => S.locations.find((l) => l.id === id && !l.deleted);
 const place = (e) => loc(e?.locId)?.name || e?.name || e?.address || (C.hasPos(e) ? 'Nieuwe locatie' : 'Nog onbekend');
@@ -25,6 +26,7 @@ function persist() {
   chain = chain.then(() => DB.save(snap)).catch((e) => alert(`Opslaan op je telefoon is mislukt: ${e.message}. Maak een back-up en probeer het opnieuw.`));
   return chain;
 }
+const CHIPS = { HOME: 'Thuis', CLIENT: 'Klant', PROJECT: 'Project', WORKPLACE: 'Vaste werkplaats', OTHER: 'Overig' };
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, 3500); }
 function go(name, p = {}) { view = { name, ...p }; render(); scrollTo(0, 0); }
@@ -88,6 +90,17 @@ async function enrich() {
       }
       renderSoon();
     }
+    // Plekken uit een import hebben alleen een adres. Rustig opzoeken: hooguit één per seconde.
+    for (const l of S.locations) {
+      if (l.deleted || C.hasPos(l) || !l.address || l.lookup) continue;
+      try {
+        const p = await Net.exactAddress(l.address);
+        if (!C.hasPos(l)) { l.lookup = true; if (p) Object.assign(l, p); }
+        await persist();
+      } catch { break; }
+      await new Promise((ok) => setTimeout(ok, 1200));
+      if (view.name === 'meer') renderSoon();
+    }
   } finally { enriching = false; }
 }
 /** Niet opnieuw opbouwen terwijl er een vinger op een knop staat: dan gaat die tik verloren. */
@@ -147,6 +160,11 @@ function saveDraft() {
   if (!d.ib || !d.vat) return alert('Kies wat voor locatie dit is, of kies zelf Zakelijk of Privé.');
   for (const k of ['from', 'to']) {
     const e = d[k];
+    // Plek kwam uit een lijst zonder coördinaten: die kennen we nu wel.
+    const picked = loc(e.locId);
+    if (picked && !C.hasPos(picked) && C.hasPos(e)) Object.assign(picked, { lat: e.lat, lon: e.lon });
+    const near = !e.locId && C.matchLocation(e, S.locations);
+    if (near) { d[k] = { lat: e.lat, lon: e.lon, address: near.address, locId: near.id }; continue; }
     if (e.locId || !e.type || e.remember === false || !C.hasPos(e)) continue;
     const name = (e.name || e.address || C.TYPES[e.type]).trim();
     const l = { id: uid(), name, type: e.type, client: e.type === 'CLIENT' ? (d.client || name) : '', address: e.address || '', lat: e.lat, lon: e.lon, radius: 200 };
@@ -213,7 +231,7 @@ const field = (l, attrs, v = '') => `<label class="f"><span>${l}</span><input ${
 const seg = (act, opts, val) => `<div class="seg">${Object.entries(opts).map(([k, t]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${k === String(val)}">${esc(t)}</button>`).join('')}</div>`;
 /** Breedte van het kilometerveld volgt het getal; leestekens zijn smal. */
 const kmLen = (t) => Math.max(1, [...String(t)].reduce((a, c) => a + (/[.,]/.test(c) ? 0.45 : 1), 0));
-const legRow = (l) => { const d = new Date(l.start); return `<button class="row" data-act="leg" data-id="${l.id}"><span class="date${l.status === 'open' ? ' hot' : ''}"><strong>${d.getDate()}</strong>${d.toLocaleDateString('nl-NL', { month: 'short' }).replace('.', '')}</span><span><b>${esc(place(l.from))} → ${esc(place(l.to))}</b><small>${hm(l.start)}${l.client && l.client !== place(l.to) && l.client !== place(l.from) ? ` · ${esc(l.client)}` : ''}${l.vat === 'COMMUTE' ? ' · woon-werk' : l.ib === 'PRIVATE' ? ' · privé' : ''}${l.method === 'MANUAL' ? ' · handmatig' : ''}</small></span><em>${l.meters == null ? '…' : `${C.km(l.meters)} km`}</em></button>`; };
+const legRow = (l) => { const d = new Date(l.start); return `<button class="row" data-act="leg" data-id="${l.id}"><span class="date${l.status === 'open' ? ' hot' : ''}"><strong>${d.getDate()}</strong>${d.toLocaleDateString('nl-NL', { month: 'short' }).replace('.', '')}</span><span><b>${esc(place(l.from))} → ${esc(place(l.to))}</b><small>${esc([at(l), l.method === 'IMPORT' ? l.purpose : l.client !== place(l.to) && l.client !== place(l.from) && l.client, l.vat === 'COMMUTE' ? 'woon-werk' : l.ib === 'PRIVATE' && 'privé', l.method === 'MANUAL' && 'handmatig'].filter(Boolean).join(' · '))}</small></span><em>${l.meters == null ? '…' : `${C.km(l.meters)} km`}</em></button>`; };
 
 const V = {
   setup() {
@@ -260,6 +278,7 @@ const V = {
   rit() {
     const d = draft;
     const locs = S.locations.filter((l) => !l.deleted).sort((a, b) => a.name.localeCompare(b.name));
+    const twin = !loc(d.from.locId) && !loc(d.to.locId) && C.hasPos(d.from) && C.hasPos(d.to) && C.distanceM(d.from, d.to) < 150;
     const point = (k, title) => {
       const e = d[k];
       const known = loc(e.locId);
@@ -268,19 +287,19 @@ const V = {
         ${C.hasPos(e) ? '' : `<div class="find"><input data-q="${k}" value="${esc(e.q || '')}" placeholder="Adres of plaats" enterkeyhint="search" aria-label="Adres zoeken"><button data-act="find" data-v="${k}">Zoek</button></div>
           ${(e.hits || []).map((h, i) => `<button class="row" data-act="hit" data-v="${k}" data-i="${i}"><span>${esc(h.label)}</span></button>`).join('')}
           <button class="link" data-act="here" data-v="${k}">Ik ben hier nu</button>`}
-        ${C.hasPos(e) ? `<small>Wat voor plek is dit?</small><div class="chips">${Object.entries(C.TYPES).map(([t, n]) => `<button data-act="type" data-v="${k}" data-t="${t}" aria-pressed="${e.type === t}">${ico(t)}${n}</button>`).join('')}</div>
+        ${twin && k === 'to' ? '<p class="mute">Dezelfde plek als je vertrek.</p>' : C.hasPos(e) ? `<div class="chips" role="group" aria-label="Wat voor plek is dit?">${Object.entries(CHIPS).map(([t, n]) => `<button data-act="type" data-v="${k}" data-t="${t}" aria-pressed="${e.type === t}">${ico(t)}${n}</button>`).join('')}</div>
           ${e.type ? `${field('Naam', `data-name="${k}" placeholder="${e.type === 'HOME' ? 'Thuis' : 'Bijv. naam van je klant'}"`, e.name || '')}<label class="check"><input type="checkbox" data-rem="${k}" ${e.remember === false ? '' : 'checked'}> Deze plek onthouden</label>` : ''}` : ''}`}</div>`;
     };
-    const src = { route: 'Berekend over de weg. Omgereden? Pas het aan.', known: 'Zelfde afstand als je vorige rit hier.', own: 'Zelf ingevuld.' }[d.distSource] || (d.calc ? 'Afstand opzoeken…' : navigator.onLine ? 'Afstand niet gevonden. Vul hem zelf in.' : 'Geen internet. De afstand volgt zodra je weer online bent, of vul hem zelf in.');
+    const src = { route: 'Berekend over de weg. Omgereden? Pas het aan.', known: 'Zelfde afstand als je vorige rit hier.', own: 'Zelf ingevuld.', import: 'Uit je eerdere administratie.' }[d.distSource] || (d.calc ? 'Afstand opzoeken…' : navigator.onLine ? 'Afstand niet gevonden. Vul hem zelf in.' : 'Geen internet. De afstand volgt zodra je weer online bent, of vul hem zelf in.');
     const rate = d.rate ?? S.settings.rates[C.legYear(d)];
-    return `${head(d.status === 'done' ? 'Rit' : d.method === 'MANUAL' ? 'Rit toevoegen' : 'Klopt dit?', view.back || 'rijden', `${day(d.start)}, ${hm(d.start)}${d.end && hm(d.end) !== hm(d.start) ? ` tot ${hm(d.end)}` : ''}`)}
+    return `${head(d.status === 'done' ? 'Rit' : d.method === 'MANUAL' ? 'Rit toevoegen' : 'Klopt dit?', view.back || 'rijden', d.noTime ? day(d.start) : `${day(d.start)}, ${hm(d.start)}${d.end && hm(d.end) !== hm(d.start) ? ` tot ${hm(d.end)}` : ''}`)}
       ${card(`${point('from', 'Van')}${point('to', 'Naar')}`)}
       ${card(`<label><input id="km" data-km style="--n:${kmLen(d.kmText ?? (d.meters == null ? '' : C.km(d.meters)))}" inputmode="decimal" aria-label="Afstand in km" placeholder="0" value="${esc(d.kmText ?? (d.meters == null ? '' : C.km(d.meters)))}"><span>km</span></label><small>${src}</small>
         ${seg('vat', { BUSINESS: 'Zakelijk', COMMUTE: 'Woon-werk', PRIVATE: 'Privé' }, d.vat)}
         ${d.ib ? `<div class="tax"><div><small>Aftrek IB</small><b>${d.ib === 'BUSINESS' ? (d.meters && rate ? C.euro(C.amountCents(d.meters * rate)) : 'Telt mee') : 'Telt niet mee'}</b></div><div><small>Btw</small><b>${d.vat === 'BUSINESS' ? 'Zakelijk' : 'Privé'}</b></div></div>` : '<small>Kies hierboven wat voor plek het is, of kies hier zelf.</small>'}`, 'dist')}
       <details class="card" ${d.method === 'MANUAL' && d.status === 'open' ? 'open' : ''}><summary>Tijd, klant en doel</summary>
         ${field('Datum', 'type="date" data-date', isoDay(new Date(d.start)))}
-        <div class="two">${field('Vertrek', 'type="time" data-time="start"', hm(d.start))}${field('Aankomst', 'type="time" data-time="end"', hm(d.end))}</div>
+        <div class="two">${field('Vertrek', 'type="time" data-time="start"', at(d))}${field('Aankomst', 'type="time" data-time="end"', at(d, 'end'))}</div>
         ${field('Klant', 'data-d="client"', d.client)}${field('Doel', 'data-d="purpose" placeholder="Bijv. fotoshoot"', d.purpose)}</details>
       ${d.log.length ? card(`<h2>Wijzigingen</h2>${d.log.map((g) => `<p><small>${day(g.at)} ${hm(g.at)}</small><br>${esc(g.what)}${g.old || g.new ? `: ${esc(g.old || 'leeg')} → ${esc(g.new || 'leeg')}` : ''}</p>`).join('')}`) : ''}
       ${S.legs.some((l) => l.id === d.id) ? '<button class="link danger" data-act="trash">Weggooien</button>' : ''}${saveBar('saveLeg')}`;
@@ -320,8 +339,8 @@ const V = {
     const y = new Date().getFullYear();
     const years = [...new Set([...Object.keys(S.settings.rates).map(Number), y, y + 1])].sort((a, b) => b - a);
     return `${head('Meer')}
-      ${card(`<h2>Back-up</h2><p>Je ritten staan alleen op deze telefoon. ${S.lastBackup ? `Laatste back-up: ${day(S.lastBackup)}.` : 'Je hebt nog geen back-up.'}</p><button class="main" data-act="backup">Back-up maken</button><label class="alt file">Back-up terugzetten<input type="file" data-restore accept=".json,application/json"></label>`)}
-      ${card(`<h2>Bekende plekken</h2>${S.locations.filter((l) => !l.deleted).sort((a, b) => a.name.localeCompare(b.name)).map((l) => `<button class="row" data-act="loc" data-id="${l.id}">${badge(l.type)}<span><b>${esc(l.name)}</b><small>${C.TYPES[l.type]}${l.client && l.client !== l.name ? ` · ${esc(l.client)}` : ''}</small></span></button>`).join('') || '<p>Na je eerste rit staan je plekken hier.</p>'}`)}
+      ${card(`<h2>Back-up</h2><p>Je ritten staan alleen op deze telefoon. ${S.lastBackup ? `Laatste back-up: ${day(S.lastBackup)}.` : 'Je hebt nog geen back-up.'}</p><button class="main" data-act="backup">Back-up maken</button><label class="alt file">Back-up of ritten inlezen<input type="file" data-restore accept=".json,application/json"></label>`)}
+      ${card(`<h2>Bekende plekken</h2>${S.locations.filter((l) => !l.deleted).sort((a, b) => a.name.localeCompare(b.name)).map((l) => `<button class="row" data-act="loc" data-id="${l.id}">${badge(l.type)}<span><b>${esc(l.name)}</b><small>${C.TYPES[l.type]}${l.client && l.client !== l.name ? ` · ${esc(l.client)}` : ''}${C.hasPos(l) ? '' : l.lookup ? ' · nog niet op de kaart' : ' · wordt opgezocht'}</small></span></button>`).join('') || '<p>Na je eerste rit staan je plekken hier.</p>'}`)}
       ${card(`<h2>Kilometertarief</h2>${years.map((r) => field(String(r), `inputmode="decimal" data-rate="${r}" placeholder="Nog niet ingevuld"`, S.settings.rates[r] == null ? '' : C.rateText(S.settings.rates[r]).slice(2))).join('')}<small>Controleer het tarief van elk jaar zelf. Opgeslagen ritten houden het tarief van toen.</small>`)}
       ${card(`<h2>Starten met Siri of CarPlay</h2><p>Zeg in de auto “Hé Siri, start rit” en later “Hé Siri, stop rit”. Lees de ritten daarna hieronder in.</p><details><summary>Eenmalig instellen</summary><ol>
 <li>Open op je iPhone de app Opdrachten en maak een opdracht met de naam <b>Start rit</b>.</li>
@@ -337,7 +356,7 @@ const V = {
     const l = draft;
     return `${head('Plek', 'meer')}${card(`${field('Naam', 'data-d="name"', l.name)}<p>Wat voor plek is dit?</p><div class="chips">${Object.entries(C.TYPES).map(([t, n]) => `<button data-act="ltype" data-v="${t}" aria-pressed="${l.type === t}">${ico(t)}${n}</button>`).join('')}</div>
       ${l.type === 'WORKPLACE' ? '<small>Ritten tussen thuis en deze plek worden woon-werk voor de btw. Een klant waar je vaak komt hoort hier niet bij.</small>' : ''}
-      ${field('Klant', 'data-d="client" placeholder="Zelfde klant op meer adressen? Zelfde naam."', l.client)}${field('Herkennen binnen (meter)', 'inputmode="numeric" data-d="radius"', l.radius)}<small>${esc(l.address)}</small>`)}
+      ${field('Klant', 'data-d="client" placeholder="Zelfde klant op meer adressen? Zelfde naam."', l.client)}${field('Herkennen binnen (meter)', 'inputmode="numeric" data-d="radius"', l.radius)}<small>${esc(l.address)}</small>${C.hasPos(l) ? '' : '<p class="mute">Deze plek wordt nog niet vanzelf herkend. Kies hem één keer na een rit, of tik hieronder als je er nu bent.</p><button class="alt" data-act="locHere">Ik ben hier nu</button>'}`)}
       ${saveBar('saveLoc')}<p class="foot">Dit geldt voor nieuwe ritten. Opgeslagen ritten blijven zoals ze zijn.</p><button class="link danger" data-act="delLoc">Verwijderen</button>`;
   },
 };
@@ -412,6 +431,11 @@ const A = {
     for (const l of S.legs) if (l.status === 'open' && !l.deleted) C.applySuggestion(l, S.locations);
     persist(); toast('Opgeslagen'); go('meer');
   },
+  async locHere(b) {
+    b.textContent = 'Plek zoeken…'; const d = draft;
+    try { const p = await Net.getPosition(); if (draft === d) { d.lat = p.lat; d.lon = p.lon; toast('Plek gevonden. Druk op OPSLAAN.'); } } catch (e) { alert(e.message); }
+    render();
+  },
   delLoc: () => {
     if (!confirm('Deze plek verwijderen? Je ritten blijven staan.')) return;
     const l = S.locations.find((x) => x.id === draft.id);
@@ -453,12 +477,18 @@ document.addEventListener('input', (ev) => {
 document.addEventListener('change', async (ev) => {
   const t = ev.target, d = t.dataset;
   if (d.set) persist();
-  else if (d.end) { const l = loc(t.value); draft[d.end] = l ? { locId: l.id, lat: l.lat, lon: l.lon, address: l.address } : {}; draft.manualClass = false; endsChanged(); }
+  else if (d.end) { const l = loc(t.value); const was = draft[d.end]; const pos = l && !C.hasPos(l) && C.hasPos(was) ? was : l; draft[d.end] = l ? { locId: l.id, lat: pos.lat, lon: pos.lon, address: l.address } : {}; draft.manualClass = false; endsChanged(); }
   else if (d.rem) draft[d.rem].remember = t.checked;
   else if ('km' in d) renderSoon();
   else if ('date' in d || d.time) {
     const day0 = $('[data-date]').value, a = $('[data-time=start]').value, b = $('[data-time=end]').value;
-    if (!day0 || !a) return;
+    if (!day0) return;
+    if (!a) { // tijd onbekend: alleen de dag verschuift
+      const [y, m, dd] = day0.split('-').map(Number);
+      for (const k of ['start', 'end']) { const x = new Date(draft[k]); x.setFullYear(y, m - 1, dd); draft[k] = x.toISOString(); }
+      return;
+    }
+    draft.noTime = false;
     const s = new Date(`${day0}T${a}`), e = new Date(`${day0}T${b || a}`);
     if (e < s) e.setDate(e.getDate() + 1); // aankomst na middernacht
     draft.start = s.toISOString(); draft.end = e.toISOString();
@@ -474,9 +504,14 @@ document.addEventListener('change', async (ev) => {
   } else if ('restore' in d) {
     try {
       const o = JSON.parse(await t.files[0].text());
+      if (o?.kind === 'ritten-import') {
+        const r = C.mergeImport(S, o); await persist();
+        alert(r.added ? `${r.added} ritten toegevoegd${r.skipped ? `, ${r.skipped} stonden er al in` : ''}. Wat je al had blijft staan.` : 'Deze ritten stonden er al in.');
+        go('jaar'); enrich(); return;
+      }
       if (!DB.validBackup(o)) throw new Error();
       if (confirm(`Deze back-up heeft ${o.legs.length} ritten. Alles wat nu in de app staat wordt vervangen. Doorgaan?`)) { S = { ...DB.empty(), ...o }; await persist(); toast('Back-up teruggezet'); }
-    } catch { alert('Dit is geen geldige back-up van Ritten.'); }
+    } catch { alert('Dit bestand hoort niet bij Ritten.'); }
     render();
   } else if ('siri' in d) {
     const r = C.parseSiriLog(await t.files[0].text(), S.siri);
@@ -507,4 +542,9 @@ try {
 } catch (e) {
   $('#view').innerHTML = `<section class="card warn"><h2>De app kan zijn gegevens niet openen</h2><p>${esc(e.message)}. Open hem niet in een privévenster en sluit de app een keer helemaal af.</p></section>`;
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const had = navigator.serviceWorker.controller;
+  // Nieuwe versie binnen: verversen, maar nooit midden in het invullen.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !draft && !busy) chain.then(() => location.reload()); });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

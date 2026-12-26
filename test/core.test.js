@@ -92,3 +92,14 @@ test('Siri-log: paren, dubbel inlezen, losse start', () => {
   assert.equal(r.pairs.length, 1); assert.equal(r.errors.length, 1); assert.ok(r.pending);
   assert.equal(C.parseSiriLog(t, r.used).pairs.length, 0);
 });
+
+test('eerdere ritten inlezen: niets overschreven, niet dubbel', () => {
+  const s = state({ locations: [{ id: 'eigen', name: 'Thuis', type: 'HOME', address: 'Anders', lat: 1, lon: 1 }], legs: [leg('thuis', 'klant', 1000)] });
+  const file = { kind: 'ritten-import', locations: [{ id: 'i1', name: 'Thuis', type: 'HOME', address: 'Straat 1 Dorp' }, { id: 'i2', name: 'X', type: 'CLIENT', address: 'Weg 2 Stad' }],
+    legs: [{ ...leg('thuis', 'klant', 31000), id: 'imp1', from: { locId: 'i1' }, to: { locId: 'i2' }, noChain: true }] };
+  assert.deepEqual(C.mergeImport(s, file), { added: 1, skipped: 0 });
+  assert.equal(s.legs[1].from.locId, 'eigen');
+  assert.equal(s.locations.length, 2);
+  assert.deepEqual(C.mergeImport(s, file), { added: 0, skipped: 1 });
+  assert.equal(s.locations.length, 2);
+});
