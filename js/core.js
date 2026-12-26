@@ -5,29 +5,23 @@ export const TYPES = {
   HOME: 'Thuis',
   CLIENT: 'Klant / opdracht',
   PROJECT: 'Projectlocatie',
-  WORKPLACE: 'Vaste werkplaats',
+  WORKPLACE: 'Kantoor / werkplaats',
   OTHER: 'Overig zakelijk',
   EMPLOYER: 'Loondienst',
 };
-export const VAT = { BUSINESS: 'Zakelijk', COMMUTE: 'Woon-werk', PRIVATE: 'Privé' };
 export const IB = { BUSINESS: 'Zakelijk', PRIVATE: 'Privé' };
-export const CATEGORIES = ['Brandstof', 'Laden', 'Onderhoud', 'Reparatie', 'Banden', 'Autowassen', 'Overig'];
-export const RULES_VERSION = 'NL-2026.1';
+export const RULES_VERSION = 'NL-IB-2026.2';
 
 /**
- * Voorstel op basis van de locatietypes die de gebruiker zelf heeft ingesteld.
- * Alleen woning <-> vaste werkplaats is woon-werk voor de btw. Hoe vaak je ergens komt telt nooit mee.
+ * Voorstel voor de inkomstenbelasting, op basis van de plektypes die de gebruiker zelf instelt.
+ * Alles voor het eigen bedrijf telt mee, ook thuis <-> kantoor. Thuis <-> loondienst niet.
  */
 export function classify(from, to) {
-  const business = (t) => t === 'CLIENT' || t === 'PROJECT' || t === 'OTHER';
-  if ((from === 'HOME' && to === 'WORKPLACE') || (from === 'WORKPLACE' && to === 'HOME')) return { ib: 'BUSINESS', vat: 'COMMUTE' };
-  // Naar je baan in loondienst is geen rit voor je eigen bedrijf; vanaf daar naar een klant wel.
-  if ((from === 'HOME' && to === 'EMPLOYER') || (from === 'EMPLOYER' && to === 'HOME')) return { ib: 'PRIVATE', vat: 'PRIVATE' };
-  if (!from || !to) return { ib: null, vat: null };
-  if ([from, to].includes('EMPLOYER') && [from, to].includes('WORKPLACE')) return { ib: 'BUSINESS', vat: 'BUSINESS' };
-  if (business(from) || business(to)) return { ib: 'BUSINESS', vat: 'BUSINESS' };
-  if (from === 'WORKPLACE' && to === 'WORKPLACE') return { ib: 'BUSINESS', vat: 'BUSINESS' };
-  return { ib: null, vat: null }; // thuis -> thuis: niet te bepalen
+  if (!from || !to) return { ib: null };
+  const own = (t) => t !== 'HOME' && t !== 'EMPLOYER'; // hoort bij het eigen bedrijf
+  if (own(from) || own(to)) return { ib: 'BUSINESS' };
+  if (from !== to) return { ib: 'PRIVATE' }; // thuis <-> loondienst
+  return { ib: null }; // zelfde soort plek: niet te bepalen
 }
 
 export function distanceM(a, b) {
@@ -76,12 +70,6 @@ export function parseNum(text, scale) {
 }
 export const parseKm = (t) => parseNum(t, 1000);
 export const parseEuro = (t) => parseNum(t, 100);
-/** Kilometerstand: hele kilometers, punten zijn hier altijd duizendtallen. */
-export function parseOdo(t) {
-  const s = String(t ?? '').replace(/[.\s]/g, '');
-  return /^\d+$/.test(s) ? Number(s) : null;
-}
-
 /** meters x tarief -> centen, half omhoog afgerond. */
 export const amountCents = (sumMeterRate) => Math.floor((sumMeterRate + 50000) / 100000);
 export const legYear = (l) => new Date(l.start).getFullYear();
@@ -106,22 +94,7 @@ export function yearReport(state, year) {
   const legs = state.legs.filter((l) => counts(l) && legYear(l) === year).sort((a, b) => a.start.localeCompare(b.start));
   const ib = totals(legs, state.settings.rates);
   const months = Array.from({ length: 12 }, (_, m) => totals(legs.filter((l) => new Date(l.start).getMonth() === m), state.settings.rates));
-  const sumVat = (v) => legs.filter((l) => l.vat === v).reduce((a, l) => a + l.meters, 0);
-  const vatM = sumVat('BUSINESS'), commuteM = sumVat('COMMUTE');
-  const o = state.odo[year] || {};
-  let totalKm = null, odoError = null;
-  if (o.start != null && o.end != null) {
-    if (o.end < o.start) odoError = 'De eindstand is lager dan de beginstand.';
-    else totalKm = o.end - o.start;
-  } else if (o.total != null) totalKm = o.total;
-  const totalM = totalKm == null ? null : totalKm * 1000;
-  if (totalM != null && ib.meters > totalM) odoError = 'Je zakelijke kilometers zijn hoger dan het totaal dat je hebt gereden.';
-  const share = totalM && !odoError ? vatM / totalM : null;
-  const expenses = state.expenses.filter((e) => !e.deleted && e.date.startsWith(`${year}-`)).sort((a, b) => a.date.localeCompare(b.date));
-  const vatCents = expenses.reduce((a, e) => a + (e.vat || 0), 0);
-  // Eerst vermenigvuldigen, dan pas delen: het percentage wordt nooit tussentijds afgerond.
-  const claimCents = share == null ? null : Math.round((vatCents * vatM) / totalM);
-  return { year, legs, ib, months, vatM, commuteM, totalKm, totalM, odoError, share, expenses, vatCents, claimCents, odo: o };
+  return { year, legs, ib, months };
 }
 
 /** Wat moet er nog gebeuren voordat het jaar klopt? Alleen uitzonderingen. */
@@ -135,11 +108,6 @@ export function issues(state, year) {
   const missing = missingLegs(state).filter((g) => new Date(g.start).getFullYear() === year).length;
   if (missing) out.push(`${missing} mogelijk vergeten ${missing === 1 ? 'rit' : 'ritten'}`);
   if (state.settings.rates[year] == null) out.push(`Geen kilometertarief voor ${year}`);
-  const r = yearReport(state, year);
-  if (r.odoError) out.push(r.odoError);
-  else if (r.totalKm == null) out.push('Kilometerstanden nog niet ingevuld');
-  const noVat = r.expenses.filter((e) => e.vat == null).length;
-  if (noVat) out.push(`${noVat} autokosten zonder btw-bedrag`);
   return out;
 }
 
@@ -181,7 +149,6 @@ export function applySuggestion(leg, locations) {
   if (!leg.manualClass) Object.assign(leg, classify(type(leg.from, f), type(leg.to, t)));
   const site = [t, f].find((l) => l && ['CLIENT', 'PROJECT', 'OTHER'].includes(l.type));
   if (!leg.client && site) leg.client = site.client || site.name;
-  if (!leg.purpose && leg.vat === 'COMMUTE') leg.purpose = 'Woon-werk';
   return leg;
 }
 

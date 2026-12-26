@@ -7,27 +7,21 @@ const locs = [L('thuis', 'HOME', 51.165, 5.842), L('kantoor', 'WORKPLACE', 51.2,
 const at = (id) => { const l = locs.find((x) => x.id === id); return { locId: id, lat: l.lat, lon: l.lon }; };
 let n = 0;
 const leg = (f, t, meters, o = {}) => C.applySuggestion({ id: `l${++n}`, start: '2026-06-01T08:00:00Z', end: '2026-06-01T09:00:00Z', from: at(f), to: at(t), meters, status: 'done', rate: 2500, ...o }, locs);
-const state = (o = {}) => ({ settings: { rates: { 2026: 2500 } }, locations: locs, legs: [], expenses: [], odo: {}, dismissed: [], active: null, ...o });
+const state = (o = {}) => ({ settings: { rates: { 2026: 2500 } }, locations: locs, legs: [], dismissed: [], active: null, ...o });
 
-test('classificatietabel', () => {
-  const t = (a, b) => C.classify(a, b).vat;
-  assert.equal(t('HOME', 'CLIENT'), 'BUSINESS');
-  assert.equal(t('CLIENT', 'HOME'), 'BUSINESS');
-  assert.equal(t('HOME', 'WORKPLACE'), 'COMMUTE');
-  assert.equal(t('WORKPLACE', 'HOME'), 'COMMUTE');
-  assert.equal(t('CLIENT', 'WORKPLACE'), 'BUSINESS');
-  assert.equal(t('WORKPLACE', 'CLIENT'), 'BUSINESS');
-  assert.equal(t('CLIENT', 'CLIENT'), 'BUSINESS');
-  assert.equal(C.classify('HOME', 'WORKPLACE').ib, 'BUSINESS');
+test('zakelijk of privé', () => {
+  const t = (a, b) => C.classify(a, b).ib;
+  for (const x of ['CLIENT', 'PROJECT', 'OTHER', 'WORKPLACE']) for (const y of ['HOME', 'EMPLOYER', 'WORKPLACE', 'CLIENT']) { assert.equal(t(x, y), 'BUSINESS'); assert.equal(t(y, x), 'BUSINESS'); }
   assert.equal(t('HOME', null), null);
+  assert.equal(t('CLIENT', null), null);
   assert.equal(t('HOME', 'HOME'), null);
 });
 
 test('loondienst: thuis-werkgever privé, werkgever-klant zakelijk, geen melding vergeten rit', () => {
-  assert.deepEqual(C.classify('HOME', 'EMPLOYER'), { ib: 'PRIVATE', vat: 'PRIVATE' });
-  assert.deepEqual(C.classify('EMPLOYER', 'HOME'), { ib: 'PRIVATE', vat: 'PRIVATE' });
-  assert.deepEqual(C.classify('EMPLOYER', 'CLIENT'), { ib: 'BUSINESS', vat: 'BUSINESS' });
-  assert.deepEqual(C.classify('CLIENT', 'EMPLOYER'), { ib: 'BUSINESS', vat: 'BUSINESS' });
+  assert.deepEqual(C.classify('HOME', 'EMPLOYER'), { ib: 'PRIVATE' });
+  assert.deepEqual(C.classify('EMPLOYER', 'HOME'), { ib: 'PRIVATE' });
+  assert.deepEqual(C.classify('EMPLOYER', 'CLIENT'), { ib: 'BUSINESS' });
+  assert.deepEqual(C.classify('CLIENT', 'EMPLOYER'), { ib: 'BUSINESS' });
   assert.equal(C.classify('EMPLOYER', null).ib, null);
   const baan = { ...L('baan', 'EMPLOYER', 50.95, 5.77) };
   const a = leg('klant', 'thuis', 1, { start: '2026-06-01T08:00:00Z' });
@@ -35,17 +29,9 @@ test('loondienst: thuis-werkgever privé, werkgever-klant zakelijk, geen melding
   assert.equal(C.missingLegs(state({ locations: [...locs, baan], legs: [a, b] })).length, 0);
 });
 
-test('thuis > klant > kantoor > thuis = 85 km, € 21,25, 65 btw, 20 woon-werk', () => {
+test('thuis > klant > kantoor > thuis = 85 km, € 21,25', () => {
   const r = C.yearReport(state({ legs: [leg('thuis', 'klant', 40000), leg('klant', 'kantoor', 25000), leg('kantoor', 'thuis', 20000)] }), 2026);
-  assert.deepEqual([r.ib.meters, r.ib.cents, r.vatM, r.commuteM], [85000, 2125, 65000, 20000]);
-});
-
-test('btw: 1350 x 8300/22000 = 509,32', () => {
-  const s = state({ legs: [leg('thuis', 'klant', 8300000), leg('kantoor', 'thuis', 2100000)], odo: { 2026: { start: 10000, end: 32000 } }, expenses: [{ date: '2026-02-02', vat: 135000 }] });
-  const r = C.yearReport(s, 2026);
-  assert.equal(r.claimCents, 50932);
-  assert.equal((r.share * 100).toFixed(2), '37.73');
-  assert.equal(r.ib.meters, 10400000);
+  assert.deepEqual([r.ib.meters, r.ib.cents], [85000, 2125]);
 });
 
 test('afronding: 12.486,3 km x 0,25 = 3.121,58', () => {
@@ -61,12 +47,6 @@ test('open, privé en verwijderde ritten tellen niet mee', () => {
 test('tarief per rit blijft staan na tariefwijziging; ontbrekend tarief wordt gemeld', () => {
   assert.equal(C.totals([leg('thuis', 'klant', 100000)], { 2026: 3000 }).cents, 2500);
   assert.equal(C.totals([leg('thuis', 'klant', 1000, { rate: null, start: '2027-03-01T08:00:00Z' })], { 2026: 2500 }).noRate, 1);
-});
-
-test('kilometerstanden: fouten geven geen percentage', () => {
-  assert.equal(C.yearReport(state({ odo: { 2026: { start: 5, end: 4 } } }), 2026).share, null);
-  const r = C.yearReport(state({ legs: [leg('thuis', 'klant', 9000)], odo: { 2026: { total: 5 } } }), 2026);
-  assert.ok(r.odoError); assert.equal(r.share, null);
 });
 
 test('vergeten rit wordt herkend, weggegooide privérit niet als gat gezien', () => {
@@ -87,7 +67,7 @@ test('locatieherkenning en bekende afstand', () => {
 });
 
 test('eigen keuze wordt niet overschreven', () => {
-  assert.equal(C.applySuggestion({ from: at('thuis'), to: at('klant'), ib: 'BUSINESS', vat: 'PRIVATE', manualClass: true }, locs).vat, 'PRIVATE');
+  assert.equal(C.applySuggestion({ from: at('thuis'), to: at('klant'), ib: 'PRIVATE', manualClass: true }, locs).ib, 'PRIVATE');
 });
 
 test('invoer', () => {
@@ -95,7 +75,6 @@ test('invoer', () => {
   assert.equal(C.parseKm('47.2'), 47200);
   assert.equal(C.parseEuro('1.234,56'), 123456);
   assert.equal(C.parseEuro('abc'), null);
-  assert.equal(C.parseOdo('41.250'), 41250);
 });
 
 test('Siri-log: paren, dubbel inlezen, losse start', () => {

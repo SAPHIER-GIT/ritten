@@ -14,7 +14,7 @@ const open = () => (dbp ??= new Promise((ok, no) => {
 export const empty = () => ({
   v: 1,
   settings: { name: '', company: '', car: '', plate: '', rates: { 2025: 2300, 2026: 2500 }, setup: false },
-  locations: [], legs: [], active: null, expenses: [], odo: {}, dismissed: [], siri: [], lastBackup: null, created: new Date().toISOString(),
+  locations: [], legs: [], active: null, dismissed: [], siri: [], lastBackup: null, created: new Date().toISOString(),
 });
 
 export async function load() {
@@ -36,5 +36,5 @@ export async function save(state) {
 }
 
 export function validBackup(o) {
-  return !!o && o.v === 1 && ['locations', 'legs', 'expenses'].every((k) => Array.isArray(o[k])) && !!o.settings?.rates;
+  return !!o && o.v === 1 && ['locations', 'legs'].every((k) => Array.isArray(o[k])) && !!o.settings?.rates;
 }

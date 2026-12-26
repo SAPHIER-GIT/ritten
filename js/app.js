@@ -26,14 +26,14 @@ function persist() {
   chain = chain.then(() => DB.save(snap)).catch((e) => alert(`Opslaan op je telefoon is mislukt: ${e.message}. Maak een back-up en probeer het opnieuw.`));
   return chain;
 }
-const CHIPS = { HOME: 'Thuis', CLIENT: 'Klant', PROJECT: 'Project', WORKPLACE: 'Vaste werkplaats', OTHER: 'Overig', EMPLOYER: 'Loondienst' };
+const CHIPS = { HOME: 'Thuis', CLIENT: 'Klant', PROJECT: 'Project', WORKPLACE: 'Kantoor', OTHER: 'Overig', EMPLOYER: 'Loondienst' };
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, 3500); }
 function go(name, p = {}) { view = { name, ...p }; render(); scrollTo(0, 0); }
 
 /* ---------- rit starten en stoppen ---------- */
 
-const newLeg = (o) => ({ id: uid(), start: new Date().toISOString(), end: null, from: {}, to: {}, meters: null, distSource: null, client: '', purpose: '', ib: null, vat: null, status: 'open', method: 'BUTTON', log: [], ...o });
+const newLeg = (o) => ({ id: uid(), start: new Date().toISOString(), end: null, from: {}, to: {}, meters: null, distSource: null, client: '', purpose: '', ib: null, status: 'open', method: 'BUTTON', log: [], ...o });
 const setPoint = (e, pos) => { const m = C.matchLocation(pos, S.locations); Object.assign(e, pos, m ? { locId: m.id, address: m.address || '' } : {}); };
 
 /** Tijd ligt al vast; de plek volgt. apply(pos) wordt op de opgeslagen rit toegepast. */
@@ -153,11 +153,11 @@ function endsChanged() {
   recalc();
 }
 
-const LABELS = { from: 'Van', to: 'Naar', start: 'Vertrek', end: 'Aankomst', meters: 'Afstand', client: 'Klant', purpose: 'Doel', ib: 'IB', vat: 'Btw' };
+const LABELS = { from: 'Van', to: 'Naar', start: 'Vertrek', end: 'Aankomst', meters: 'Afstand', client: 'Klant', purpose: 'Doel', ib: 'Aftrek' };
 function saveDraft() {
   const d = draft;
   if (d.meters == null || d.meters <= 0) return alert('Vul de afstand in.');
-  if (!d.ib || !d.vat) return alert('Kies wat voor locatie dit is, of kies zelf Zakelijk of Privé.');
+  if (!d.ib) return alert('Kies wat voor locatie dit is, of kies zelf Zakelijk of Privé.');
   for (const k of ['from', 'to']) {
     const e = d[k];
     // Plek kwam uit een lijst zonder coördinaten: die kennen we nu wel.
@@ -180,7 +180,7 @@ function saveDraft() {
   const i = S.legs.findIndex((l) => l.id === d.id);
   const old = S.legs[i];
   if (old?.status === 'done') {
-    const show = (l, k) => (k === 'from' || k === 'to' ? place(l[k]) : k === 'meters' ? `${C.km(l.meters)} km` : k === 'start' || k === 'end' ? `${day(l[k])} ${hm(l[k])}` : k === 'ib' ? C.IB[l.ib] : k === 'vat' ? C.VAT[l.vat] : l[k]);
+    const show = (l, k) => (k === 'from' || k === 'to' ? place(l[k]) : k === 'meters' ? `${C.km(l.meters)} km` : k === 'start' || k === 'end' ? `${day(l[k])} ${hm(l[k])}` : k === 'ib' ? C.IB[l.ib] : l[k]);
     for (const k of Object.keys(LABELS)) if (show(old, k) !== show(d, k)) d.log.push({ at: new Date().toISOString(), what: LABELS[k], old: show(old, k), new: show(d, k) });
   }
   const y = C.legYear(d);
@@ -215,7 +215,7 @@ const ICONS = {
   jaar: '<path d="M5 20v-7M12 20V4M19 20v-10"/>',
   meer: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>',
   back: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', play: '<path d="M7.5 4.8v14.4L19 12z" fill="currentColor"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
-  flag: '<path d="M6 21V4h11l-2.4 4L17 12H6"/>', bell: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2M12 16.2v.1"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', save: '<path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 20h14"/>', fuel: '<path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h6A1.5 1.5 0 0 1 14 5.500V20M3.5 20h12M5 10h9M14 12h2a1.5 1.5 0 0 1 1.5 1.500V16a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
+  flag: '<path d="M6 21V4h11l-2.4 4L17 12H6"/>', bell: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2M12 16.2v.1"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', save: '<path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 20h14"/>',
   EMPLOYER: '<rect x="5" y="6" width="14" height="14.5" rx="2.5"/><path d="M10 3.5h4V8h-4zM8.8 17.3a3.3 3.3 0 0 1 6.4 0"/><circle cx="12" cy="12.2" r="1.8"/>',
   HOME: '<path d="M4 11 12 4.5 20 11v8.500h-5.500V14h-5v5.500H4z"/>', CLIENT: '<path d="M4 8.500h16V19H4zM9 8.500V5.500h6v3M4 13h16"/>', PROJECT: '<path d="M4 8h4l1.5-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.2"/>', WORKPLACE: '<path d="M6 20V4.500h8V20M14 10h4.500v10M4 20h16.500M9 8.500h2M9 12h2M9 15.500h2"/>', OTHER: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
 };
@@ -227,12 +227,11 @@ const note = (icon, html) => card(`${badge(icon, true)}<div>${html}</div>`, 'not
 /** Staafjes per maand; de lopende maand in koper. */
 const bars = (vals, now, tall) => { const max = Math.max(...vals, 1); return `<div class="bars${tall ? ' tall' : ''}" aria-hidden="true">${vals.map((v, i) => `<i${i === now ? ' class="now"' : ''} style="height:${Math.round((v / max) * 100)}%"></i>`).join('')}</div>`; };
 const card = (h, c = '') => `<section class="card ${c}">${h}</section>`;
-const kv = (k, v, c = '') => `<div class="kv ${c}"><span>${k}</span><b>${v}</b></div>`;
 const field = (l, attrs, v = '') => `<label class="f"><span>${l}</span><input ${attrs} value="${esc(v)}"></label>`;
 const seg = (act, opts, val) => `<div class="seg">${Object.entries(opts).map(([k, t]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${k === String(val)}">${esc(t)}</button>`).join('')}</div>`;
 /** Breedte van het kilometerveld volgt het getal; leestekens zijn smal. */
 const kmLen = (t) => Math.max(1, [...String(t)].reduce((a, c) => a + (/[.,]/.test(c) ? 0.45 : 1), 0));
-const legRow = (l) => { const d = new Date(l.start); return `<button class="row" data-act="leg" data-id="${l.id}"><span class="date${l.status === 'open' ? ' hot' : ''}"><strong>${d.getDate()}</strong>${d.toLocaleDateString('nl-NL', { month: 'short' }).replace('.', '')}</span><span><b>${esc(place(l.from))} → ${esc(place(l.to))}</b><small>${esc([at(l), l.method === 'IMPORT' ? l.purpose : l.client !== place(l.to) && l.client !== place(l.from) && l.client, l.vat === 'COMMUTE' ? 'woon-werk' : l.ib === 'PRIVATE' && 'privé', l.method === 'MANUAL' && 'handmatig'].filter(Boolean).join(' · '))}</small></span><em>${l.meters == null ? '…' : `${C.km(l.meters)} km`}</em></button>`; };
+const legRow = (l) => { const d = new Date(l.start); return `<button class="row" data-act="leg" data-id="${l.id}"><span class="date${l.status === 'open' ? ' hot' : ''}"><strong>${d.getDate()}</strong>${d.toLocaleDateString('nl-NL', { month: 'short' }).replace('.', '')}</span><span><b>${esc(place(l.from))} → ${esc(place(l.to))}</b><small>${esc([at(l), l.method === 'IMPORT' ? l.purpose : l.client !== place(l.to) && l.client !== place(l.from) && l.client, l.ib === 'PRIVATE' && 'privé', l.method === 'MANUAL' && 'handmatig'].filter(Boolean).join(' · '))}</small></span><em>${l.meters == null ? '…' : `${C.km(l.meters)} km`}</em></button>`; };
 
 const V = {
   setup() {
@@ -296,8 +295,8 @@ const V = {
     return `${head(d.status === 'done' ? 'Rit' : d.method === 'MANUAL' ? 'Rit toevoegen' : 'Klopt dit?', view.back || 'rijden', d.noTime ? day(d.start) : `${day(d.start)}, ${hm(d.start)}${d.end && hm(d.end) !== hm(d.start) ? ` tot ${hm(d.end)}` : ''}`)}
       ${card(`${point('from', 'Van')}${point('to', 'Naar')}`)}
       ${card(`<label><input id="km" data-km style="--n:${kmLen(d.kmText ?? (d.meters == null ? '' : C.km(d.meters)))}" inputmode="decimal" aria-label="Afstand in km" placeholder="0" value="${esc(d.kmText ?? (d.meters == null ? '' : C.km(d.meters)))}"><span>km</span></label><small>${src}</small>
-        ${seg('vat', { BUSINESS: 'Zakelijk', COMMUTE: 'Woon-werk', PRIVATE: 'Privé' }, d.vat)}
-        ${d.ib ? `<div class="tax"><div><small>Aftrek IB</small><b>${d.ib === 'BUSINESS' ? (d.meters && rate ? C.euro(C.amountCents(d.meters * rate)) : 'Telt mee') : 'Telt niet mee'}</b></div><div><small>Btw</small><b>${d.vat === 'BUSINESS' ? 'Zakelijk' : 'Privé'}</b></div></div>` : '<small>Kies hierboven wat voor plek het is, of kies hier zelf.</small>'}`, 'dist')}
+        ${seg('ib', C.IB, d.ib)}
+        <small>${!d.ib ? 'Kies hierboven wat voor plek het is, of kies hier zelf.' : d.ib === 'PRIVATE' ? 'Telt niet mee.' : d.meters && rate ? `Aftrekbaar: <b>${C.euro(C.amountCents(d.meters * rate))}</b>` : 'Telt mee.'}</small>`, 'dist')}
       <details class="card" ${d.method === 'MANUAL' && d.status === 'open' ? 'open' : ''}><summary>Tijd, klant en doel</summary>
         ${field('Datum', 'type="date" data-date', isoDay(new Date(d.start)))}
         <div class="two">${field('Vertrek', 'type="time" data-time="start"', at(d))}${field('Aankomst', 'type="time" data-time="end"', at(d, 'end'))}</div>
@@ -316,24 +315,12 @@ const V = {
   },
 
   jaar() {
-    const r = C.yearReport(S, year), todo = C.issues(S, year), o = r.odo, nowM = year === new Date().getFullYear() ? new Date().getMonth() : -1;
+    const r = C.yearReport(S, year), todo = C.issues(S, year), nowM = year === new Date().getFullYear() ? new Date().getMonth() : -1;
     return `${head('Jaaroverzicht')}${yearPick()}
       ${card(`<small>Aftrekbaar voor de inkomstenbelasting</small><p class="hero num">${C.euro(r.ib.cents)}</p><small>${C.km(r.ib.meters)} zakelijke km in ${r.ib.n} ${r.ib.n === 1 ? 'rit' : 'ritten'}</small>
         ${bars(r.months.map((x) => x.meters), nowM, true)}<div class="axis" aria-hidden="true">${[...'JFMAMJJASOND'].map((c, i) => `<span${i === nowM ? ' class="now"' : ''}>${c}</span>`).join('')}</div>`)}
       ${note(todo.length ? 'bell' : 'check', todo.length ? `<h2>Nog te doen</h2><ul>${todo.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<h2>Alles staat goed</h2><p class="mute">Je kunt het jaar exporteren.</p>')}
-      ${card(`<h2>Kilometerstanden</h2><div class="two">${field('1 januari', 'inputmode="numeric" data-odo="start"', o.start)}${field('31 december', 'inputmode="numeric" data-odo="end"', o.end)}</div>${o.start == null && o.end == null ? field('Of het totaal gereden dit jaar', 'inputmode="numeric" data-odo="total"', o.total) : ''}`)}
-      ${card(`<h2>Btw privéauto</h2>${kv('Totaal gereden', r.totalKm == null ? 'nog invullen' : `${C.km(r.totalM, 0)} km`)}${kv('Zakelijk voor de btw', `${C.km(r.vatM)} km`)}${kv('Woon-werk (privé)', `${C.km(r.commuteM)} km`)}${kv('Zakelijk aandeel', r.share == null ? '-' : `${(r.share * 100).toFixed(2).replace('.', ',')}%`)}${r.share == null ? '' : `<div class="meter" aria-hidden="true"><i style="width:${r.share * 100}%"></i></div>`}${kv('Btw op autokosten', C.euro(r.vatCents))}${kv('Toe te rekenen btw', r.claimCents == null ? '-' : C.euro(r.claimCents), 'tot')}`)}
-      ${card(`<h2>Autokosten</h2>${r.expenses.map((e) => `<button class="row" data-act="exp" data-id="${e.id}">${badge('fuel')}<span><b>${esc(e.supplier || e.category)}</b><small>${day(`${e.date}T12:00`)} · ${esc(e.category)}</small></span><em>${e.vat == null ? 'btw?' : `btw ${C.euro(e.vat)}`}</em></button>`).join('')}<button class="alt" data-act="exp">${ico('plus')}Kosten toevoegen</button>`)}
-      ${card(`<h2>Exporteren</h2><button class="main" data-act="out" data-v="ib">PDF inkomstenbelasting</button><button class="alt" data-act="out" data-v="btw">PDF btw</button><button class="alt" data-act="out" data-v="xlsx">Excel</button><small>Controleer de uitkomst voordat je hem in je aangifte gebruikt.</small>`)}`;
-  },
-
-  kosten() {
-    const e = draft;
-    return `${head('Autokosten', 'jaar')}${card(`${field('Datum', 'type="date" data-d="date"', e.date)}${field('Leverancier', 'data-d="supplier" placeholder="Bijv. Shell"', e.supplier)}
-      <p>Soort</p><div class="chips">${C.CATEGORIES.map((c) => `<button data-act="cat" data-v="${c}" aria-pressed="${e.category === c}">${c}</button>`).join('')}</div>
-      ${field('Totaal inclusief btw', 'inputmode="decimal" data-d="totalText" placeholder="100,00"', e.totalText)}
-      ${field('Btw', 'inputmode="decimal" id="vatText" data-d="vatText"', e.vatText)}<small>Wordt berekend met 21%. Staat er iets anders op de bon, pas het dan aan.</small>`)}
-      ${saveBar('saveExp')}${S.expenses.some((x) => x.id === e.id) ? '<button class="link danger" data-act="delExp">Weggooien</button>' : ''}`;
+      ${card(`<h2>Exporteren</h2><button class="main" data-act="out" data-v="ib">PDF maken</button><button class="alt" data-act="out" data-v="xlsx">Excel maken</button><small>Controleer de uitkomst voordat je hem in je aangifte gebruikt.</small>`)}`;
   },
 
   meer() {
@@ -356,7 +343,7 @@ const V = {
   plek() {
     const l = draft;
     return `${head('Plek', 'meer')}${card(`${field('Naam', 'data-d="name"', l.name)}<p>Wat voor plek is dit?</p><div class="chips">${Object.entries(C.TYPES).map(([t, n]) => `<button data-act="ltype" data-v="${t}" aria-pressed="${l.type === t}">${ico(t)}${n}</button>`).join('')}</div>
-      ${l.type === 'WORKPLACE' ? '<small>Ritten tussen thuis en deze plek worden woon-werk voor de btw. Een klant waar je vaak komt hoort hier niet bij.</small>' : l.type === 'EMPLOYER' ? '<small>Ritten tussen thuis en deze plek zijn privé en hoef je niet bij te houden. Rijd je vanaf hier naar een klant van je eigen bedrijf, dan is dat zakelijk.</small>' : ''}
+      ${l.type === 'EMPLOYER' ? '<small>Ritten tussen thuis en deze plek zijn privé en hoef je niet bij te houden. Rijd je vanaf hier naar een klant van je eigen bedrijf, dan is dat zakelijk.</small>' : ''}
       ${field('Klant', 'data-d="client" placeholder="Zelfde klant op meer adressen? Zelfde naam."', l.client)}${field('Herkennen binnen (meter)', 'inputmode="numeric" data-d="radius"', l.radius)}<small>${esc(l.address)}</small>${C.hasPos(l) ? '' : '<p class="mute">Deze plek wordt nog niet vanzelf herkend. Kies hem één keer na een rit, of tik hieronder als je er nu bent.</p><button class="alt" data-act="locHere">Ik ben hier nu</button>'}`)}
       ${saveBar('saveLoc')}<p class="foot">Dit geldt voor nieuwe ritten. Opgeslagen ritten blijven zoals ze zijn.</p><button class="link danger" data-act="delLoc">Verwijderen</button>`;
   },
@@ -367,7 +354,7 @@ function render() {
   const name = S.settings.setup ? view.name : 'setup';
   $('#view').innerHTML = V[name]();
   document.body.dataset.v = name;
-  $('#tabs').innerHTML = ['setup', 'rit', 'kosten', 'plek'].includes(name) ? '' : Object.entries({ rijden: 'Rijden', ritten: 'Ritten', jaar: 'Jaar', meer: 'Meer' }).map(([k, t]) => `<button data-act="go" data-v="${k}" ${k === name ? 'aria-current="page"' : ''}>${ico(k)}${t}</button>`).join('');
+  $('#tabs').innerHTML = ['setup', 'rit', 'plek'].includes(name) ? '' : Object.entries({ rijden: 'Rijden', ritten: 'Ritten', jaar: 'Jaar', meer: 'Meer' }).map(([k, t]) => `<button data-act="go" data-v="${k}" ${k === name ? 'aria-current="page"' : ''}>${ico(k)}${t}</button>`).join('');
   tick();
 }
 function tick() {
@@ -392,7 +379,7 @@ const A = {
   leg: (b) => { const back = view.name === 'ritten' ? 'ritten' : 'rijden'; openLeg(b.dataset.id); view.back = back; render(); },
   saveLeg: saveDraft,
   trash: trashDraft,
-  vat: (b) => { draft.vat = b.dataset.v; draft.ib = draft.vat === 'PRIVATE' ? 'PRIVATE' : 'BUSINESS'; draft.manualClass = true; render(); },
+  ib: (b) => { draft.ib = b.dataset.v; draft.manualClass = true; render(); },
   type: (b) => { const e = draft[b.dataset.v]; e.type = b.dataset.t; if (e.type === 'HOME' && !e.name) e.name = 'Thuis'; draft.manualClass = false; C.applySuggestion(draft, S.locations); render(); },
   async find(b) {
     const e = draft[b.dataset.v];
@@ -408,21 +395,6 @@ const A = {
     try { const n = {}; setPoint(n, await Net.getPosition()); if (!n.locId) n.address = await Net.addressOf(n) || ''; if (draft === d) { d[k] = n; endsChanged(); } } catch (e) { alert(e.message); render(); }
   },
   year: (b) => { year = Number(b.dataset.v); render(); },
-  exp: (b) => { const e = S.expenses.find((x) => x.id === b.dataset.id); const t = (c) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ',')); draft = e ? { ...e, totalText: t(e.total), vatText: t(e.vat), ownVat: true } : { id: uid(), date: isoDay(new Date()), supplier: '', category: 'Brandstof', totalText: '', vatText: '' }; go('kosten'); },
-  cat: (b) => { draft.category = b.dataset.v; render(); },
-  saveExp: () => {
-    const e = draft, total = C.parseEuro(e.totalText), vat = C.parseEuro(e.vatText);
-    if (!e.date || total == null) return alert('Vul de datum en het totaalbedrag in.');
-    if (e.vatText.trim() && vat == null) return alert('Het btw-bedrag klopt niet.');
-    if (vat > total) return alert('De btw is hoger dan het totaal.');
-    const rec = { id: e.id, date: e.date, supplier: e.supplier.trim(), category: e.category, total, vat };
-    const dup = S.expenses.find((x) => !x.deleted && x.id !== rec.id && x.date === rec.date && x.total === rec.total && x.supplier.toLowerCase() === rec.supplier.toLowerCase());
-    if (dup && !confirm('Je hebt deze bon waarschijnlijk al ingevoerd. Toch opslaan?')) return;
-    const i = S.expenses.findIndex((x) => x.id === rec.id);
-    if (i < 0) S.expenses.push(rec); else S.expenses[i] = rec;
-    year = Number(rec.date.slice(0, 4)); persist(); toast('Opgeslagen'); go('jaar');
-  },
-  delExp: () => { if (confirm('Deze kosten weggooien?')) { S.expenses.find((x) => x.id === draft.id).deleted = true; persist(); go('jaar'); } },
   loc: (b) => { draft = { ...S.locations.find((l) => l.id === b.dataset.id) }; go('plek'); },
   ltype: (b) => { draft.type = b.dataset.v; render(); },
   saveLoc: () => {
@@ -448,7 +420,7 @@ const A = {
     const v = b.dataset.v;
     try {
       if (v === 'xlsx') await Out.deliver(Out.buildXlsx(S, year), `Ritten-${year}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      else await Out.deliver(Out.buildPdf(S, year, v), v === 'ib' ? `Kilometers-${year}.pdf` : `Btw-privéauto-${year}.pdf`, 'application/pdf');
+      else await Out.deliver(Out.buildPdf(S, year), `Kilometers-${year}.pdf`, 'application/pdf');
     } catch (e) { alert(`Exporteren is mislukt: ${e.message}`); }
   },
   async backup() {
@@ -468,8 +440,6 @@ document.addEventListener('input', (ev) => {
     draft[d.d] = t.value;
     if (d.d === 'client') draft.ownClient = true;
     if (d.d === 'purpose') draft.ownPurpose = true;
-    if (d.d === 'vatText') draft.ownVat = true;
-    if (d.d === 'totalText' && !draft.ownVat) { const c = C.parseEuro(t.value); draft.vatText = c == null ? '' : (Math.round((c * 21) / 121) / 100).toFixed(2).replace('.', ','); $('#vatText').value = draft.vatText; }
   } else if (d.q) draft[d.q].q = t.value;
   else if (d.name) draft[d.name].name = t.value;
   else if ('km' in d) { t.style.setProperty('--n', kmLen(t.value)); draft.kmText = t.value; draft.meters = C.parseKm(t.value); draft.distSource = t.value.trim() ? 'own' : null; }
@@ -493,10 +463,6 @@ document.addEventListener('change', async (ev) => {
     const s = new Date(`${day0}T${a}`), e = new Date(`${day0}T${b || a}`);
     if (e < s) e.setDate(e.getDate() + 1); // aankomst na middernacht
     draft.start = s.toISOString(); draft.end = e.toISOString();
-  } else if (d.odo) {
-    const v = C.parseOdo(t.value);
-    if (t.value.trim() && v == null) return alert('Vul hele kilometers in.');
-    S.odo[year] = { ...S.odo[year], [d.odo]: v }; persist(); renderSoon();
   } else if (d.rate) {
     const v = C.parseNum(t.value, 10000);
     if (t.value.trim() && (v == null || v > 20000)) { alert('Vul een bedrag in, zoals 0,25.'); return render(); }

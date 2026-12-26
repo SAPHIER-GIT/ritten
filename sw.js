@@ -1,5 +1,5 @@
 // Offline: alle bestanden van de app zelf in de cache; nieuw ophalen als er internet is.
-const CACHE = 'ritten-7';
+const CACHE = 'ritten-8';
 const FILES = ['./', 'app.css', 'js/app.js', 'js/core.js', 'js/db.js', 'js/net.js', 'js/export.js', 'manifest.webmanifest',
   'vendor/xlsx.mini.min.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'fonts/open-sauce-400.woff2', 'fonts/open-sauce-500.woff2', 'fonts/open-sauce-600.woff2', 'icons/180.png', 'icons/192.png', 'icons/512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
