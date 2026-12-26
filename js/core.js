@@ -7,6 +7,7 @@ export const TYPES = {
   PROJECT: 'Projectlocatie',
   WORKPLACE: 'Vaste werkplaats',
   OTHER: 'Overig zakelijk',
+  EMPLOYER: 'Loondienst',
 };
 export const VAT = { BUSINESS: 'Zakelijk', COMMUTE: 'Woon-werk', PRIVATE: 'Privé' };
 export const IB = { BUSINESS: 'Zakelijk', PRIVATE: 'Privé' };
@@ -20,7 +21,10 @@ export const RULES_VERSION = 'NL-2026.1';
 export function classify(from, to) {
   const business = (t) => t === 'CLIENT' || t === 'PROJECT' || t === 'OTHER';
   if ((from === 'HOME' && to === 'WORKPLACE') || (from === 'WORKPLACE' && to === 'HOME')) return { ib: 'BUSINESS', vat: 'COMMUTE' };
+  // Naar je baan in loondienst is geen rit voor je eigen bedrijf; vanaf daar naar een klant wel.
+  if ((from === 'HOME' && to === 'EMPLOYER') || (from === 'EMPLOYER' && to === 'HOME')) return { ib: 'PRIVATE', vat: 'PRIVATE' };
   if (!from || !to) return { ib: null, vat: null };
+  if ([from, to].includes('EMPLOYER') && [from, to].includes('WORKPLACE')) return { ib: 'BUSINESS', vat: 'BUSINESS' };
   if (business(from) || business(to)) return { ib: 'BUSINESS', vat: 'BUSINESS' };
   if (from === 'WORKPLACE' && to === 'WORKPLACE') return { ib: 'BUSINESS', vat: 'BUSINESS' };
   return { ib: null, vat: null }; // thuis -> thuis: niet te bepalen
@@ -144,6 +148,7 @@ export function issues(state, year) {
  * Weggegooide (privé)ritten tellen mee in de ketting, zodat die geen valse melding geven.
  */
 export function missingLegs(state) {
+  const type = (e) => state.locations.find((l) => l.id === e.locId)?.type;
   const chain = state.legs.concat(state.active ? [state.active] : [])
     .filter((l) => !l.noChain).sort((a, b) => a.start.localeCompare(b.start));
   const out = [];
@@ -151,6 +156,8 @@ export function missingLegs(state) {
     const p = chain[i - 1], n = chain[i];
     if (!hasPos(p.to) || !hasPos(n.from) || p.to.locId && p.to.locId === n.from.locId) continue;
     if (distanceM(p.to, n.from) < 700) continue;
+    // Thuis naar je baan hoef je niet bij te houden, dus dat is geen vergeten rit.
+    if (classify(type(p.to), type(n.from)).ib === 'PRIVATE') continue;
     const id = `${p.id}>${n.id}`;
     if (!state.dismissed.includes(id)) out.push({ id, from: p.to, to: n.from, start: p.end || p.start, before: n.start });
   }

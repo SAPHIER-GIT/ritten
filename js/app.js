@@ -26,7 +26,7 @@ function persist() {
   chain = chain.then(() => DB.save(snap)).catch((e) => alert(`Opslaan op je telefoon is mislukt: ${e.message}. Maak een back-up en probeer het opnieuw.`));
   return chain;
 }
-const CHIPS = { HOME: 'Thuis', CLIENT: 'Klant', PROJECT: 'Project', WORKPLACE: 'Vaste werkplaats', OTHER: 'Overig' };
+const CHIPS = { HOME: 'Thuis', CLIENT: 'Klant', PROJECT: 'Project', WORKPLACE: 'Vaste werkplaats', OTHER: 'Overig', EMPLOYER: 'Loondienst' };
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, 3500); }
 function go(name, p = {}) { view = { name, ...p }; render(); scrollTo(0, 0); }
@@ -216,6 +216,7 @@ const ICONS = {
   meer: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>',
   back: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', play: '<path d="M7.5 4.8v14.4L19 12z" fill="currentColor"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
   flag: '<path d="M6 21V4h11l-2.4 4L17 12H6"/>', bell: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2M12 16.2v.1"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', save: '<path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 20h14"/>', fuel: '<path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h6A1.5 1.5 0 0 1 14 5.500V20M3.5 20h12M5 10h9M14 12h2a1.5 1.5 0 0 1 1.5 1.500V16a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
+  EMPLOYER: '<rect x="5" y="6" width="14" height="14.5" rx="2.5"/><path d="M10 3.5h4V8h-4zM8.8 17.3a3.3 3.3 0 0 1 6.4 0"/><circle cx="12" cy="12.2" r="1.8"/>',
   HOME: '<path d="M4 11 12 4.5 20 11v8.500h-5.500V14h-5v5.500H4z"/>', CLIENT: '<path d="M4 8.500h16V19H4zM9 8.500V5.500h6v3M4 13h16"/>', PROJECT: '<path d="M4 8h4l1.5-2.500h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.2"/>', WORKPLACE: '<path d="M6 20V4.500h8V20M14 10h4.500v10M4 20h16.500M9 8.500h2M9 12h2M9 15.500h2"/>', OTHER: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -355,7 +356,7 @@ const V = {
   plek() {
     const l = draft;
     return `${head('Plek', 'meer')}${card(`${field('Naam', 'data-d="name"', l.name)}<p>Wat voor plek is dit?</p><div class="chips">${Object.entries(C.TYPES).map(([t, n]) => `<button data-act="ltype" data-v="${t}" aria-pressed="${l.type === t}">${ico(t)}${n}</button>`).join('')}</div>
-      ${l.type === 'WORKPLACE' ? '<small>Ritten tussen thuis en deze plek worden woon-werk voor de btw. Een klant waar je vaak komt hoort hier niet bij.</small>' : ''}
+      ${l.type === 'WORKPLACE' ? '<small>Ritten tussen thuis en deze plek worden woon-werk voor de btw. Een klant waar je vaak komt hoort hier niet bij.</small>' : l.type === 'EMPLOYER' ? '<small>Ritten tussen thuis en deze plek zijn privé en hoef je niet bij te houden. Rijd je vanaf hier naar een klant van je eigen bedrijf, dan is dat zakelijk.</small>' : ''}
       ${field('Klant', 'data-d="client" placeholder="Zelfde klant op meer adressen? Zelfde naam."', l.client)}${field('Herkennen binnen (meter)', 'inputmode="numeric" data-d="radius"', l.radius)}<small>${esc(l.address)}</small>${C.hasPos(l) ? '' : '<p class="mute">Deze plek wordt nog niet vanzelf herkend. Kies hem één keer na een rit, of tik hieronder als je er nu bent.</p><button class="alt" data-act="locHere">Ik ben hier nu</button>'}`)}
       ${saveBar('saveLoc')}<p class="foot">Dit geldt voor nieuwe ritten. Opgeslagen ritten blijven zoals ze zijn.</p><button class="link danger" data-act="delLoc">Verwijderen</button>`;
   },

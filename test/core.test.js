@@ -23,6 +23,18 @@ test('classificatietabel', () => {
   assert.equal(t('HOME', 'HOME'), null);
 });
 
+test('loondienst: thuis-werkgever privé, werkgever-klant zakelijk, geen melding vergeten rit', () => {
+  assert.deepEqual(C.classify('HOME', 'EMPLOYER'), { ib: 'PRIVATE', vat: 'PRIVATE' });
+  assert.deepEqual(C.classify('EMPLOYER', 'HOME'), { ib: 'PRIVATE', vat: 'PRIVATE' });
+  assert.deepEqual(C.classify('EMPLOYER', 'CLIENT'), { ib: 'BUSINESS', vat: 'BUSINESS' });
+  assert.deepEqual(C.classify('CLIENT', 'EMPLOYER'), { ib: 'BUSINESS', vat: 'BUSINESS' });
+  assert.equal(C.classify('EMPLOYER', null).ib, null);
+  const baan = { ...L('baan', 'EMPLOYER', 50.95, 5.77) };
+  const a = leg('klant', 'thuis', 1, { start: '2026-06-01T08:00:00Z' });
+  const b = { ...leg('thuis', 'klant', 1, { start: '2026-06-02T12:00:00Z' }), from: { locId: 'baan', lat: baan.lat, lon: baan.lon } };
+  assert.equal(C.missingLegs(state({ locations: [...locs, baan], legs: [a, b] })).length, 0);
+});
+
 test('thuis > klant > kantoor > thuis = 85 km, € 21,25, 65 btw, 20 woon-werk', () => {
   const r = C.yearReport(state({ legs: [leg('thuis', 'klant', 40000), leg('klant', 'kantoor', 25000), leg('kantoor', 'thuis', 20000)] }), 2026);
   assert.deepEqual([r.ib.meters, r.ib.cents, r.vatM, r.commuteM], [85000, 2125, 65000, 20000]);
