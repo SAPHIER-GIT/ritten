@@ -55,9 +55,9 @@ export function buildPdf(state, year, kind) {
   const s = state.settings;
   const doc = new globalThis.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
   const table = (o) => doc.autoTable({ styles: { fontSize: 8, cellPadding: 1.6 }, headStyles: { fillColor: [8, 38, 42] }, footStyles: { fillColor: [234, 233, 228], textColor: 30 }, margin: { left: 14, right: 14 }, showFoot: 'lastPage', ...o });
-  const right = (...c) => Object.fromEntries(c.map((i) => [i, { halign: 'right', cellWidth: 'wrap' }]));
+  const right = (...c) => Object.fromEntries(c.map((i) => [i, { halign: 'right' }]));
   // Koppen en voeten volgen de uitlijning van hun kolom.
-  const align = (cols) => (h) => { if (h.section !== 'body' && cols.includes(h.column.index)) h.cell.styles.halign = 'right'; };
+  const align = (cols) => (h) => { if (!cols.includes(h.column.index)) return; h.cell.styles.minCellWidth = 21; if (h.section !== 'body') h.cell.styles.halign = 'right'; };
   doc.setFontSize(16);
   doc.text(kind === 'ib' ? `Zakelijke kilometeradministratie ${year}` : `Btw-overzicht zakelijk gebruik privéauto ${year}`, 14, 18);
   doc.setFontSize(9);
