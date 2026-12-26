@@ -8,6 +8,8 @@ let view = { name: 'rijden' };
 let draft = null;
 let year = new Date().getFullYear();
 let busy = false;
+let month = new Date().getMonth(); // maand in de uitsplitsing
+let monthBack = 'rijden';
 
 const $ = (q) => document.querySelector(q);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -214,6 +216,7 @@ const ICONS = {
   ritten: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="6" r="2.6"/><path d="M6.3 15.2A9 9 0 0 1 15.2 6.3"/>',
   jaar: '<path d="M5 20v-7M12 20V4M19 20v-10"/>',
   meer: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>',
+  next: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
   back: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', play: '<path d="M7.5 4.8v14.4L19 12z" fill="currentColor"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
   flag: '<path d="M6 21V4h11l-2.4 4L17 12H6"/>', bell: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2M12 16.2v.1"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', save: '<path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 20h14"/>',
   EMPLOYER: '<rect x="5" y="6" width="14" height="14.5" rx="2.5"/><path d="M10 3.5h4V8h-4zM8.8 17.3a3.3 3.3 0 0 1 6.4 0"/><circle cx="12" cy="12.2" r="1.8"/>',
@@ -231,7 +234,10 @@ const field = (l, attrs, v = '') => `<label class="f"><span>${l}</span><input ${
 const seg = (act, opts, val) => `<div class="seg">${Object.entries(opts).map(([k, t]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${k === String(val)}">${esc(t)}</button>`).join('')}</div>`;
 /** Breedte van het kilometerveld volgt het getal; leestekens zijn smal. */
 const kmLen = (t) => Math.max(1, [...String(t)].reduce((a, c) => a + (/[.,]/.test(c) ? 0.45 : 1), 0));
-const legRow = (l) => { const d = new Date(l.start); return `<button class="row" data-act="leg" data-id="${l.id}"><span class="date${l.status === 'open' ? ' hot' : ''}"><strong>${d.getDate()}</strong>${d.toLocaleDateString('nl-NL', { month: 'short' }).replace('.', '')}</span><span><b>${esc(place(l.from))} → ${esc(place(l.to))}</b><small>${esc([at(l), l.method === 'IMPORT' ? l.purpose : l.client !== place(l.to) && l.client !== place(l.from) && l.client, l.ib === 'PRIVATE' && 'privé', l.method === 'MANUAL' && 'handmatig'].filter(Boolean).join(' · '))}</small></span><em>${l.meters == null ? '…' : `${C.km(l.meters)} km`}</em></button>`; };
+const monthName = (y, m) => new Date(y, m, 1).toLocaleDateString('nl-NL', { month: 'long' }).replace(/^./, (c) => c.toUpperCase());
+const sum = (t) => `<small>Aftrekbaar voor de inkomstenbelasting</small><p class="hero num">${C.euro(t.cents)}</p><small>${C.km(t.meters)} zakelijke km in ${t.n} ${t.n === 1 ? 'rit' : 'ritten'}</small>`;
+const axis = (labels, now) => `<div class="axis" aria-hidden="true">${labels.map((c, i) => `<span${i === now ? ' class="now"' : ''}>${c}</span>`).join('')}</div>`;
+const legRow = (l, withDate) => { const d = new Date(l.start); return `<button class="row" data-act="leg" data-id="${l.id}">${withDate !== false ? `<span class="date${l.status === 'open' ? ' hot' : ''}"><strong>${d.getDate()}</strong>${d.toLocaleDateString('nl-NL', { month: 'short' }).replace('.', '')}</span>` : ''}<span><b>${esc(place(l.from))} → ${esc(place(l.to))}</b><small>${esc([at(l), l.method === 'IMPORT' ? l.purpose : l.client !== place(l.to) && l.client !== place(l.from) && l.client, l.ib === 'PRIVATE' && 'privé', l.method === 'MANUAL' && 'handmatig'].filter(Boolean).join(' · '))}</small></span><em>${l.meters == null ? '…' : `${C.km(l.meters)} km`}</em></button>`; };
 
 const V = {
   setup() {
@@ -268,8 +274,8 @@ const V = {
       <div class="dial"><button class="big" data-act="start" ${busy ? 'disabled' : ''}>${ico('play')}${busy ? '…' : 'START'}</button></div>
       ${open.length ? card(`<h2>Nog opslaan<em>${open.length}</em></h2>${open.map(legRow).join('')}`) : ''}
       ${gaps.map((g) => note('bell', `<h2>Rit vergeten?</h2><p class="mute">${day(g.start)}: je was bij <b>${esc(place(g.from))}</b> en vertrok daarna vanaf <b>${esc(place(g.to))}</b>.</p><div class="two"><button class="main" data-act="gapAdd" data-id="${g.id}">Toevoegen</button><button class="alt" data-act="gapNo" data-id="${g.id}">Was privé</button></div>`)).join('')}
-      <div class="tiles"><section class="card tile"><small>Deze maand</small><b>${C.km(m.meters, 0)} <i>km</i></b><em>${C.euro(m.cents)}</em>${bars(weeks, Math.floor((now.getDate() - 1) / 7))}</section>
-      <section class="card tile"><small>Dit jaar</small><b>${C.km(y.ib.meters, 0)} <i>km</i></b><em>${C.euro(y.ib.cents)}</em>${bars(y.months.map((x) => x.meters), now.getMonth())}</section></div>
+      <div class="tiles"><button class="card tile" data-act="month" data-y="${now.getFullYear()}" data-m="${now.getMonth()}"><small>Deze maand${ico('next')}</small><b>${C.km(m.meters, 0)} <i>km</i></b><em>${C.euro(m.cents)}</em>${bars(weeks, Math.floor((now.getDate() - 1) / 7))}</button>
+      <button class="card tile" data-act="months" data-y="${now.getFullYear()}"><small>Dit jaar${ico('next')}</small><b>${C.km(y.ib.meters, 0)} <i>km</i></b><em>${C.euro(y.ib.cents)}</em>${bars(y.months.map((x) => x.meters), now.getMonth())}</button></div>
       ${S.legs.length > 4 && Date.now() - since > 30 * 864e5 ? note('save', '<h2>Tijd voor een back-up</h2><p class="mute">Je ritten staan alleen op deze telefoon.</p><button class="main" data-act="backup">Back-up maken</button>') : ''}
       ${S.legs.some(C.counts) ? card(`<h2>Laatste ritten</h2>${S.legs.filter(C.counts).sort((a, b) => b.start.localeCompare(a.start)).slice(0, 4).map(legRow).join('')}`) : ''}
       <button class="alt" data-act="forgot">${ico('plus')}Rit vergeten? Voeg toe</button>`;
@@ -310,15 +316,39 @@ const V = {
     const byMonth = Map.groupBy ? Map.groupBy(legs, (l) => new Date(l.start).getMonth()) : legs.reduce((m, l) => { const k = new Date(l.start).getMonth(); m.set(k, [...(m.get(k) || []), l]); return m; }, new Map());
     return `${head('Ritten')}${yearPick()}
       ${legs.length ? '' : `<p class="empty">Nog geen ritten in ${year}.</p>`}
-      ${[...byMonth].map(([m, ls]) => { const t = C.totals(ls, S.settings.rates); return card(`<h2>${new Date(year, m, 1).toLocaleDateString('nl-NL', { month: 'long' }).replace(/^./, (c) => c.toUpperCase())}<em>${C.km(t.meters)} km · ${C.euro(t.cents)}</em></h2>${ls.map(legRow).join('')}`); }).join('')}
+      ${[...byMonth].map(([m, ls]) => { const t = C.totals(ls, S.settings.rates); return card(`<h2>${monthName(year, m)}<em>${C.km(t.meters)} km · ${C.euro(t.cents)}</em></h2>${ls.map(legRow).join('')}`); }).join('')}
       <button class="alt" data-act="forgot">${ico('plus')}Rit toevoegen</button>`;
+  },
+
+  /** Eén jaar, uitgesplitst per maand. */
+  maanden() {
+    const r = C.yearReport(S, year), now = new Date();
+    const last = year === now.getFullYear() ? now.getMonth() : 11;
+    return `${head('Per maand', 'rijden')}${yearPick()}
+      ${card(`${sum(r.ib)}${bars(r.months.map((x) => x.meters), year === now.getFullYear() ? now.getMonth() : -1, true)}${axis([...'JFMAMJJASOND'], year === now.getFullYear() ? now.getMonth() : -1)}`)}
+      ${card(r.months.map((x, i) => [x, i]).filter(([x, i]) => i <= last || x.n).reverse().map(([x, i]) => `<button class="row" data-act="month" data-y="${year}" data-m="${i}" ${x.n ? '' : 'disabled'}><span><b>${monthName(year, i)}</b><small>${x.n ? `${x.n} ${x.n === 1 ? 'rit' : 'ritten'} · ${C.km(x.meters)} km` : 'Geen ritten'}</small></span><em>${x.n ? C.euro(x.cents) : ''}</em>${x.n ? ico('next') : ''}</button>`).join(''))}`;
+  },
+
+  /** Eén maand, uitgesplitst per dag. */
+  dagen() {
+    const now = new Date();
+    const legs = S.legs.filter((l) => { const d = new Date(l.start); return !l.deleted && d.getFullYear() === year && d.getMonth() === month; }).sort((a, b) => a.start.localeCompare(b.start));
+    const n = new Date(year, month + 1, 0).getDate();
+    const days = Array.from({ length: n }, (_, i) => legs.filter((l) => new Date(l.start).getDate() === i + 1));
+    const tot = days.map((d) => C.totals(d, S.settings.rates));
+    const today = year === now.getFullYear() && month === now.getMonth() ? now.getDate() - 1 : -1;
+    const step = (k) => { const d = new Date(year, month + k, 1); return `<button class="round" data-act="month" data-step data-y="${d.getFullYear()}" data-m="${d.getMonth()}" aria-label="${monthName(d.getFullYear(), d.getMonth())}" ${d > now ? 'disabled' : ''}>${ico(k < 0 ? 'back' : 'next')}</button>`; };
+    return `${head('Per dag', monthBack)}
+      <div class="step">${step(-1)}<span>${monthName(year, month)} ${year}</span>${step(1)}</div>
+      ${card(`${sum(C.totals(legs, S.settings.rates))}${bars(tot.map((x) => x.meters), today, true)}${axis(days.map((_, i) => (i % 7 === 0 ? i + 1 : '')), today)}`, 'daily')}
+      ${days.map((d, i) => (d.length ? card(`<h2>${new Date(year, month, i + 1).toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase())}<em>${C.km(tot[i].meters)} km · ${C.euro(tot[i].cents)}</em></h2>${d.map((l) => legRow(l, false)).join('')}`) : '')).reverse().join('') || '<p class="empty">Geen ritten in deze maand.</p>'}`;
   },
 
   jaar() {
     const r = C.yearReport(S, year), todo = C.issues(S, year), nowM = year === new Date().getFullYear() ? new Date().getMonth() : -1;
     return `${head('Jaaroverzicht')}${yearPick()}
-      ${card(`<small>Aftrekbaar voor de inkomstenbelasting</small><p class="hero num">${C.euro(r.ib.cents)}</p><small>${C.km(r.ib.meters)} zakelijke km in ${r.ib.n} ${r.ib.n === 1 ? 'rit' : 'ritten'}</small>
-        ${bars(r.months.map((x) => x.meters), nowM, true)}<div class="axis" aria-hidden="true">${[...'JFMAMJJASOND'].map((c, i) => `<span${i === nowM ? ' class="now"' : ''}>${c}</span>`).join('')}</div>`)}
+      ${card(`${sum(r.ib)}
+        ${bars(r.months.map((x) => x.meters), nowM, true)}${axis([...'JFMAMJJASOND'], nowM)}`)}
       ${note(todo.length ? 'bell' : 'check', todo.length ? `<h2>Nog te doen</h2><ul>${todo.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<h2>Alles staat goed</h2><p class="mute">Je kunt het jaar exporteren.</p>')}
       ${card(`<h2>Exporteren</h2><button class="main" data-act="out" data-v="ib">PDF maken</button><button class="alt" data-act="out" data-v="xlsx">Excel maken</button><small>Controleer de uitkomst voordat je hem in je aangifte gebruikt.</small>`)}`;
   },
@@ -376,7 +406,7 @@ const A = {
   forgot: () => forgotten(),
   gapAdd: (b) => forgotten(C.missingLegs(S).find((g) => g.id === b.dataset.id)),
   gapNo: (b) => { S.dismissed.push(b.dataset.id); persist(); render(); },
-  leg: (b) => { const back = view.name === 'ritten' ? 'ritten' : 'rijden'; openLeg(b.dataset.id); view.back = back; render(); },
+  leg: (b) => { const back = ['ritten', 'dagen'].includes(view.name) ? view.name : 'rijden'; openLeg(b.dataset.id); view.back = back; render(); },
   saveLeg: saveDraft,
   trash: trashDraft,
   ib: (b) => { draft.ib = b.dataset.v; draft.manualClass = true; render(); },
@@ -394,6 +424,8 @@ const A = {
     const d = draft, k = b.dataset.v;
     try { const n = {}; setPoint(n, await Net.getPosition()); if (!n.locId) n.address = await Net.addressOf(n) || ''; if (draft === d) { d[k] = n; endsChanged(); } } catch (e) { alert(e.message); render(); }
   },
+  months: (b) => { year = Number(b.dataset.y); go('maanden'); },
+  month: (b) => { if (!('step' in b.dataset)) monthBack = view.name; year = Number(b.dataset.y); month = Number(b.dataset.m); if (view.name === 'dagen') render(); else go('dagen'); },
   year: (b) => { year = Number(b.dataset.v); render(); },
   loc: (b) => { draft = { ...S.locations.find((l) => l.id === b.dataset.id) }; go('plek'); },
   ltype: (b) => { draft.type = b.dataset.v; render(); },

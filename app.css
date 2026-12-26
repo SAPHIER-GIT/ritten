@@ -89,3 +89,7 @@ summary { min-height:26px; font-weight:600; font-size:15px; cursor:pointer; list
 #toast { position:fixed; z-index:9; left:50%; top:calc(env(safe-area-inset-top) + 12px); transform:translate(-50%,-14px); background:#fff; color:var(--ink); font-weight:500; padding:12px 20px; border-radius:99px; box-shadow:0 16px 34px -10px rgba(0,0,0,.7); opacity:0; pointer-events:none; transition:.35s var(--ease); width:max-content; max-width:90vw; } #toast.on { opacity:1; transform:translate(-50%,0); }
 @media (max-height:700px) { .dial { margin:16px auto 20px; width:196px; height:196px; } .big { width:138px; height:138px; } }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; animation:none !important; } }
+.tile { width:100%; text-align:left; } .tile small { display:flex; justify-content:space-between; align-items:center; } .tile small .ico { width:15px; height:15px; color:#8A8983; }
+.row > .ico { width:16px; height:16px; color:#8A8983; } .row:disabled { opacity:1; } .row:disabled b { color:var(--ink3); }
+.step { display:flex; align-items:center; justify-content:space-between; margin:0 2px 14px; font-weight:500; }
+.daily .bars.tall,.daily .axis { gap:2px; } .daily .bars.tall i { border-radius:3px; } .daily .axis span { overflow:visible; white-space:nowrap; min-width:0; width:0; }
