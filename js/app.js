@@ -57,6 +57,7 @@ async function startTrip() {
   if (err) alert(`${err.message}\n\nDe rit loopt wel; je vertrektijd is vastgelegd. De vertrekplek vul je straks zelf in.`);
 }
 
+const LATE = 5 * 36e5;
 async function stopTrip(goOn) {
   if (!S.active || busy) return;
   const l = S.active;
@@ -65,7 +66,10 @@ async function stopTrip(goOn) {
   S.active = goOn ? newLeg({ start: l.end }) : null;
   const next = S.active;
   await persist();
-  const err = await locate((p) => { setPoint(l.to, p); if (next) setPoint(next.from, p); });
+  // Uren later pas gestopt? Dan is dit waarschijnlijk niet de plek waar je aankwam.
+  const late = !goOn && Date.now() - Date.parse(l.start) > LATE;
+  if (late) l.late = true;
+  const err = late ? null : await locate((p) => { setPoint(l.to, p); if (next) setPoint(next.from, p); });
   C.applySuggestion(l, S.locations);
   await persist();
   if (goOn) { toast('Tussenstop vastgelegd. De rit loopt door.'); render(); } else openLeg(l.id);
@@ -78,6 +82,7 @@ let enriching = false;
 async function enrich() {
   if (enriching || !navigator.onLine) return;
   enriching = true;
+  let repaired = false;
   try {
     const todo = S.legs.filter((l) => l.status === 'open' && !l.deleted);
     for (const l of S.active ? [...todo, S.active] : todo) {
@@ -94,16 +99,20 @@ async function enrich() {
     }
     // Plekken uit een import hebben alleen een adres. Rustig opzoeken: hooguit één per seconde.
     for (const l of S.locations) {
-      if (l.deleted || C.hasPos(l) || !l.address || l.lookup) continue;
+      if (l.deleted || !l.address || l.checked) continue;
       try {
         const p = await Net.exactAddress(l.address);
-        if (!C.hasPos(l)) { l.lookup = true; if (p) Object.assign(l, p); }
+        const wrong = p && C.hasPos(l) && C.distanceM(p, l) > 1000;
+        if (p && (wrong || !C.hasPos(l))) Object.assign(l, p);
+        Object.assign(l, { lookup: true, checked: true });
+        if (wrong) { C.recheckLegs(S, l); repaired = true; }
         await persist();
       } catch { break; }
       await new Promise((ok) => setTimeout(ok, 1200));
       if (view.name === 'meer') renderSoon();
     }
   } finally { enriching = false; }
+  if (repaired) { renderSoon(); enrich(); }
 }
 /** Niet opnieuw opbouwen terwijl er een vinger op een knop staat: dan gaat die tik verloren. */
 let down = false, soonT;
@@ -117,7 +126,7 @@ const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeEle
 const sameEnds = (a, b) => ['from', 'to'].every((k) => a[k].lat === b[k].lat && a[k].lon === b[k].lon);
 
 async function fillDistance(l) {
-  const known = C.knownDistance(S.legs, l.from.locId, l.to.locId);
+  const known = l.skipKnown ? null : C.knownDistance(S.legs, l.from.locId, l.to.locId);
   if (known) { l.meters = known; l.distSource = 'known'; return true; }
   if (!C.hasPos(l.from) || !C.hasPos(l.to)) return false;
   const m = await Net.routeMeters(l.from, l.to);
@@ -138,7 +147,7 @@ function openDraft(d) {
 async function recalc() {
   const d = draft;
   if (d.distSource === 'own') return;
-  d.meters = null; d.calc = true; render();
+  d.meters = null; d.distSource = null; d.calc = true; render();
   const probe = structuredClone(d);
   const ok = await fillDistance(probe).catch(() => false);
   if (draft !== d || !sameEnds(probe, d) || probe.from.locId !== d.from.locId || probe.to.locId !== d.to.locId) return;
@@ -146,6 +155,27 @@ async function recalc() {
   if (ok && d.distSource !== 'own') Object.assign(d, { meters: probe.meters, distSource: probe.distSource });
   if (view.name === 'rit' && !typing()) renderSoon();
   else { const el = $('#km'); if (el && d.meters != null && document.activeElement !== el) { el.value = C.km(d.meters); el.style.setProperty('--n', kmLen(el.value)); } }
+}
+/** Gekozen plek uit de lijst. Zonder kaartpunt zoeken we het adres op; de GPS-plek telt alleen bij hetzelfde adres. */
+async function pickPlace(k, l) {
+  const d = draft, was = d[k];
+  const gps = C.hasPos(was) && !was.locId ? { lat: was.lat, lon: was.lon } : was.gps;
+  d.manualClass = false;
+  if (!l) { d[k] = {}; return endsChanged(); }
+  if (!C.hasPos(l) && gps && !was.locId && C.norm(was.address) === C.norm(l.address)) { Object.assign(l, gps); persist(); }
+  const e = d[k] = { locId: l.id, lat: l.lat, lon: l.lon, address: l.address, gps };
+  endsChanged();
+  if (C.hasPos(l) || !l.address) return;
+  const p = await Net.exactAddress(l.address).catch(() => null);
+  if (p) { Object.assign(l, p, { checked: true }); persist(); }
+  if (draft !== d || d[k] !== e) return;
+  if (p) { Object.assign(e, p); recalc(); }
+}
+/** Afstand opnieuw opzoeken met de kaartpunten zoals ze nu bekend zijn. */
+function refreshDistance() {
+  for (const k of ['from', 'to']) { const l = loc(draft[k].locId); if (l && C.hasPos(l)) Object.assign(draft[k], { lat: l.lat, lon: l.lon }); }
+  draft.distSource = null; draft.kmText = undefined; draft.skipKnown = true;
+  recalc();
 }
 function endsChanged() {
   // Klant en doel uit het oude voorstel vervallen, eigen invoer blijft.
@@ -162,14 +192,12 @@ function saveDraft() {
   if (!d.ib) return alert('Kies wat voor locatie dit is, of kies zelf Zakelijk of Privé.');
   for (const k of ['from', 'to']) {
     const e = d[k];
-    // Plek kwam uit een lijst zonder coördinaten: die kennen we nu wel.
-    const picked = loc(e.locId);
-    if (picked && !C.hasPos(picked) && C.hasPos(e)) Object.assign(picked, { lat: e.lat, lon: e.lon });
     const near = !e.locId && C.matchLocation(e, S.locations);
     if (near) { d[k] = { lat: e.lat, lon: e.lon, address: near.address, locId: near.id }; continue; }
     if (e.locId || !e.type || e.remember === false || !C.hasPos(e)) continue;
     const name = (e.name || e.address || C.TYPES[e.type]).trim();
     const l = { id: uid(), name, type: e.type, client: e.type === 'CLIENT' ? (d.client || name) : '', address: e.address || '', lat: e.lat, lon: e.lon, radius: 200 };
+    l.checked = true;
     S.locations.push(l);
     d[k] = { lat: e.lat, lon: e.lon, address: l.address, locId: l.id };
     // Andere ritten die nog wachten kennen deze plek nu ook.
@@ -188,7 +216,8 @@ function saveDraft() {
   const y = C.legYear(d);
   if (d.rate == null || (old && C.legYear(old) !== y)) d.rate = S.settings.rates[y] ?? null;
   d.status = 'done';
-  for (const k of ['calc', 'kmText', 'ownClient', 'ownPurpose', 'gap']) delete d[k];
+  for (const k of ['from', 'to']) delete d[k].gps;
+  for (const k of ['skipKnown', 'late', 'calc', 'kmText', 'ownClient', 'ownPurpose', 'gap']) delete d[k];
   if (i < 0) S.legs.push(d); else S.legs[i] = d;
   draft = null;
   persist();
@@ -253,7 +282,8 @@ const V = {
   rijden() {
     if (S.active) {
       const a = S.active;
-      return `<div class="live ${busy ? '' : 'on'}">${head('Rit loopt', null, `Vertrokken om ${hm(a.start)}`)}
+      return `<div class="live ${busy ? '' : 'on'}">${head('Rit loopt', null, `Vertrokken ${isoDay(new Date(a.start)) === isoDay(new Date()) ? 'om' : `${day(a.start)},`} ${hm(a.start)}`)}
+        ${Date.now() - Date.parse(a.start) > LATE ? note('bell', '<h2>Vergeten te stoppen?</h2><p class="mute">Deze rit loopt al uren. Druk op STOP, dan vul je in waar je bent aangekomen.</p>') : ''}
         <p class="clock" id="clock"></p>
         <p>${busy ? 'Plek vastleggen, houd je scherm nog even aan…' : C.hasPos(a.from) ? `Vertrokken: <b>${esc(place(a.from))}</b><br>Je telefoon mag op slot.` : 'De vertrekplek vul je straks in.'}</p>
         <div class="dial"><button class="big stop" data-act="stop" ${busy ? 'disabled' : ''}>${ico('stop')}STOP</button></div>
@@ -296,11 +326,13 @@ const V = {
         ${twin && k === 'to' ? '<p class="mute">Dezelfde plek als je vertrek.</p>' : C.hasPos(e) ? `<div class="chips" role="group" aria-label="Wat voor plek is dit?">${Object.entries(CHIPS).map(([t, n]) => `<button data-act="type" data-v="${k}" data-t="${t}" aria-pressed="${e.type === t}">${ico(t)}${n}</button>`).join('')}</div>
           ${e.type ? `${field('Naam', `data-name="${k}" placeholder="${e.type === 'HOME' ? 'Thuis' : 'Bijv. naam van je klant'}"`, e.name || '')}<label class="check"><input type="checkbox" data-rem="${k}" ${e.remember === false ? '' : 'checked'}> Deze plek onthouden</label>` : ''}` : ''}`}</div>`;
     };
-    const src = { route: 'Berekend over de weg. Omgereden? Pas het aan.', known: 'Zelfde afstand als je vorige rit hier.', own: 'Zelf ingevuld.', import: 'Uit je eerdere administratie.' }[d.distSource] || (d.calc ? 'Afstand opzoeken…' : navigator.onLine ? 'Afstand niet gevonden. Vul hem zelf in.' : 'Geen internet. De afstand volgt zodra je weer online bent, of vul hem zelf in.');
+    const lost = ['from', 'to'].map((k) => loc(d[k].locId)).find((l) => l && !C.hasPos(l));
+    const src = { route: 'Berekend over de weg. Omgereden? Pas het aan.', known: 'Zelfde afstand als je vorige rit hier.', own: 'Zelf ingevuld.', import: 'Uit je eerdere administratie.' }[d.distSource] || (lost && !d.calc ? `${lost.name} staat nog niet op de kaart. Vul de afstand zelf in.` : d.calc ? 'Afstand opzoeken…' : navigator.onLine ? 'Afstand niet gevonden. Vul hem zelf in.' : 'Geen internet. De afstand volgt zodra je weer online bent, of vul hem zelf in.');
     const rate = d.rate ?? S.settings.rates[C.legYear(d)];
-    return `${head(d.status === 'done' ? 'Rit' : d.method === 'MANUAL' ? 'Rit toevoegen' : 'Klopt dit?', view.back || 'rijden', d.noTime ? day(d.start) : `${day(d.start)}, ${hm(d.start)}${d.end && hm(d.end) !== hm(d.start) ? ` tot ${hm(d.end)}` : ''}`)}
+    return `${head(d.status === 'done' ? 'Rit' : d.method === 'MANUAL' ? 'Rit toevoegen' : 'Klopt dit?', view.back || 'rijden', d.noTime ? day(d.start) : `${day(d.start)}, ${hm(d.start)}${d.end && hm(d.end) !== hm(d.start) ? ` tot ${isoDay(new Date(d.end)) === isoDay(new Date(d.start)) ? '' : `${day(d.end)}, `}${hm(d.end)}` : ''}`)}
+      ${d.status === 'open' && d.end && Date.parse(d.end) - Date.parse(d.start) > LATE ? note('bell', `<h2>Vergeten te stoppen?</h2><p class="mute">Deze rit stond ${Math.round((Date.parse(d.end) - Date.parse(d.start)) / 36e5)} uur aan. Kies hieronder bij Naar waar je toen bent aangekomen. De aankomsttijd kun je aanpassen bij Tijd, klant en doel.</p>`) : ''}
       ${card(`${point('from', 'Van')}${point('to', 'Naar')}`)}
-      ${card(`<label><input id="km" data-km style="--n:${kmLen(d.kmText ?? (d.meters == null ? '' : C.km(d.meters)))}" inputmode="decimal" aria-label="Afstand in km" placeholder="0" value="${esc(d.kmText ?? (d.meters == null ? '' : C.km(d.meters)))}"><span>km</span></label><small>${src}</small>
+      ${card(`<label><input id="km" data-km style="--n:${kmLen(d.kmText ?? (d.meters == null ? '' : C.km(d.meters)))}" inputmode="decimal" aria-label="Afstand in km" placeholder="0" value="${esc(d.kmText ?? (d.meters == null ? '' : C.km(d.meters)))}"><span>km</span></label><small>${src}</small>${d.calc || !C.hasPos(d.from) || !C.hasPos(d.to) ? '' : '<button class="again" data-act="again">Opnieuw berekenen</button>'}
         ${seg('ib', C.IB, d.ib)}
         <small>${!d.ib ? 'Kies hierboven wat voor plek het is, of kies hier zelf.' : d.ib === 'PRIVATE' ? 'Telt niet mee.' : d.meters && rate ? `Aftrekbaar: <b>${C.euro(C.amountCents(d.meters * rate))}</b>` : 'Telt mee.'}</small>`, 'dist')}
       <details class="card" ${d.method === 'MANUAL' && d.status === 'open' ? 'open' : ''}><summary>Tijd, klant en doel</summary>
@@ -374,7 +406,7 @@ const V = {
     const l = draft;
     return `${head('Plek', 'meer')}${card(`${field('Naam', 'data-d="name"', l.name)}<p>Wat voor plek is dit?</p><div class="chips">${Object.entries(C.TYPES).map(([t, n]) => `<button data-act="ltype" data-v="${t}" aria-pressed="${l.type === t}">${ico(t)}${n}</button>`).join('')}</div>
       ${l.type === 'EMPLOYER' ? '<small>Ritten tussen thuis en deze plek zijn privé en hoef je niet bij te houden. Rijd je vanaf hier naar een klant van je eigen bedrijf, dan is dat zakelijk.</small>' : ''}
-      ${field('Klant', 'data-d="client" placeholder="Zelfde klant op meer adressen? Zelfde naam."', l.client)}${field('Herkennen binnen (meter)', 'inputmode="numeric" data-d="radius"', l.radius)}<small>${esc(l.address)}</small>${C.hasPos(l) ? '' : '<p class="mute">Deze plek wordt nog niet vanzelf herkend. Kies hem één keer na een rit, of tik hieronder als je er nu bent.</p><button class="alt" data-act="locHere">Ik ben hier nu</button>'}`)}
+      ${field('Klant', 'data-d="client" placeholder="Zelfde klant op meer adressen? Zelfde naam."', l.client)}${field('Herkennen binnen (meter)', 'inputmode="numeric" data-d="radius"', l.radius)}<small>${esc(l.address)}</small>${C.hasPos(l) ? '' : '<p class="mute">Deze plek wordt nog niet vanzelf herkend. Tik hieronder als je er nu bent.</p><button class="alt" data-act="locHere">Ik ben hier nu</button>'}`)}
       ${saveBar('saveLoc')}<p class="foot">Dit geldt voor nieuwe ritten. Opgeslagen ritten blijven zoals ze zijn.</p><button class="link danger" data-act="delLoc">Verwijderen</button>`;
   },
 };
@@ -409,6 +441,7 @@ const A = {
   leg: (b) => { const back = ['ritten', 'dagen'].includes(view.name) ? view.name : 'rijden'; openLeg(b.dataset.id); view.back = back; render(); },
   saveLeg: saveDraft,
   trash: trashDraft,
+  again: refreshDistance,
   ib: (b) => { draft.ib = b.dataset.v; draft.manualClass = true; render(); },
   type: (b) => { const e = draft[b.dataset.v]; e.type = b.dataset.t; if (e.type === 'HOME' && !e.name) e.name = 'Thuis'; draft.manualClass = false; C.applySuggestion(draft, S.locations); render(); },
   async find(b) {
@@ -438,7 +471,7 @@ const A = {
   },
   async locHere(b) {
     b.textContent = 'Plek zoeken…'; const d = draft;
-    try { const p = await Net.getPosition(); if (draft === d) { d.lat = p.lat; d.lon = p.lon; toast('Plek gevonden. Druk op OPSLAAN.'); } } catch (e) { alert(e.message); }
+    try { const p = await Net.getPosition(); if (draft === d) { d.lat = p.lat; d.lon = p.lon; d.checked = true; toast('Plek gevonden. Druk op OPSLAAN.'); } } catch (e) { alert(e.message); }
     render();
   },
   delLoc: () => {
@@ -480,7 +513,7 @@ document.addEventListener('input', (ev) => {
 document.addEventListener('change', async (ev) => {
   const t = ev.target, d = t.dataset;
   if (d.set) persist();
-  else if (d.end) { const l = loc(t.value); const was = draft[d.end]; const pos = l && !C.hasPos(l) && C.hasPos(was) ? was : l; draft[d.end] = l ? { locId: l.id, lat: pos.lat, lon: pos.lon, address: l.address } : {}; draft.manualClass = false; endsChanged(); }
+  else if (d.end) { t.blur(); pickPlace(d.end, loc(t.value)); }
   else if (d.rem) draft[d.rem].remember = t.checked;
   else if ('km' in d) renderSoon();
   else if ('date' in d || d.time) {
@@ -528,7 +561,7 @@ async function retryPosition() {
   const fresh = (iso) => Date.now() - Date.parse(iso) < 3 * 60000;
   const a = S.active, l = S.legs.at(-1);
   if (a && !C.hasPos(a.from) && fresh(a.start)) { await locate((p) => setPoint(a.from, p)); render(); }
-  else if (l && l.status === 'open' && !l.deleted && l.end && l.method === 'BUTTON' && !C.hasPos(l.to) && fresh(l.end)) { await locate((p) => setPoint(l.to, p)); C.applySuggestion(l, S.locations); persist(); if (draft?.id === l.id) openLeg(l.id); else render(); }
+  else if (l && l.status === 'open' && !l.deleted && l.end && l.method === 'BUTTON' && !l.late && !C.hasPos(l.to) && fresh(l.end)) { await locate((p) => setPoint(l.to, p)); C.applySuggestion(l, S.locations); persist(); if (draft?.id === l.id) openLeg(l.id); else render(); }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) { tick(); retryPosition(); enrich(); } });
 addEventListener('online', () => S && enrich());

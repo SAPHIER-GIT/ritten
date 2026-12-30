@@ -184,7 +184,7 @@ export function parseSiriLog(text, seen = []) {
 
 /* ---------- eerdere administratie ---------- */
 
-const norm = (a) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+export const norm = (a) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 /** Voegt ritten en plekken toe zonder iets te vervangen. Twee keer inlezen geeft geen dubbele ritten. */
 export function mergeImport(state, file) {
   const ids = new Map();
@@ -201,4 +201,15 @@ export function mergeImport(state, file) {
     added++;
   }
   return { added, skipped: file.legs.length - added };
+}
+
+/** Kaartpunt van een plek was fout: berekende afstanden met die plek opnieuw laten controleren. */
+export function recheckLegs(state, place) {
+  for (const l of state.legs) {
+    let hit = false;
+    for (const e of [l.from, l.to]) if (e.locId === place.id && hasPos(e)) { hit = hit || distanceM(e, place) > 1000; e.lat = place.lat; e.lon = place.lon; }
+    if (!hit || l.deleted || !['route', 'known'].includes(l.distSource)) continue;
+    if (l.status === 'done') l.log.push({ at: new Date().toISOString(), what: 'Afstand opnieuw controleren', old: `${km(l.meters)} km`, new: '' });
+    Object.assign(l, { meters: null, distSource: null, status: 'open', skipKnown: true });
+  }
 }

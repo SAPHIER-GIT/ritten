@@ -94,3 +94,11 @@ test('eerdere ritten inlezen: niets overschreven, niet dubbel', () => {
   assert.deepEqual(C.mergeImport(s, file), { added: 0, skipped: 1 });
   assert.equal(s.locations.length, 2);
 });
+
+test('fout kaartpunt hersteld: berekende rit terug naar controle, eigen invoer en import blijven', () => {
+  const mk = (src) => leg('thuis', 'klant', 33000, { distSource: src, log: [] });
+  const s = state({ legs: [mk('route'), mk('own'), mk('import')] });
+  C.recheckLegs(s, { id: 'klant', lat: 51.9, lon: 5.4 });
+  assert.deepEqual(s.legs.map((l) => [l.status, l.meters]), [['open', null], ['done', 33000], ['done', 33000]]);
+  assert.equal(s.legs[0].to.lat, 51.9);
+});

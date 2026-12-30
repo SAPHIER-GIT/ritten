@@ -93,3 +93,5 @@ summary { min-height:26px; font-weight:600; font-size:15px; cursor:pointer; list
 .row > .ico { width:16px; height:16px; color:#8A8983; } .row:disabled { opacity:1; } .row:disabled b { color:var(--ink3); }
 .step { display:flex; align-items:center; justify-content:space-between; margin:0 2px 14px; font-weight:500; }
 .daily .bars.tall,.daily .axis { gap:2px; } .daily .bars.tall i { border-radius:3px; } .daily .axis span { overflow:visible; white-space:nowrap; min-width:0; width:0; }
+.again { display:block; margin:-6px auto 12px; min-height:36px; padding:0 12px; font-size:14px; font-weight:500; color:var(--deep); }
+.live .card { text-align:left; }
